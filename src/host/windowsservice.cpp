@@ -9,6 +9,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <KIO/ApplicationLauncherJob>
+#include <KService>
+
 namespace
 {
 // The global shortcuts the KWin side registers (kglobalaccel component "kwin").
@@ -51,7 +54,26 @@ void WindowsService::RunAction(const QString &actionJson)
         qWarning("tick-tock-windows: RunAction needs a JSON object");
         return;
     }
-    m_actions.append(doc.object());
+    const QJsonObject action = doc.object();
+    // New window starts the app again: outside KWin, here (context pies'
+    // docs/window-pie.md: args.app is the desktop file id).
+    if (action.value(QLatin1String("type")).toString() == QLatin1String("window.new-window")) {
+        const QString app = action.value(QLatin1String("app")).toString();
+        const KService::Ptr service = KService::serviceByDesktopName(app);
+        QJsonObject report{{QStringLiteral("type"), QStringLiteral("window.new-window")},
+                           {QStringLiteral("window"), action.value(QLatin1String("window"))},
+                           {QStringLiteral("app"), app}};
+        if (service) {
+            auto *job = new KIO::ApplicationLauncherJob(service);
+            job->start();
+            report.insert(QStringLiteral("result"), QStringLiteral("ok"));
+        } else {
+            report.insert(QStringLiteral("result"), QStringLiteral("no-app"));
+        }
+        Report(QStringLiteral("action"), QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Compact)));
+        return;
+    }
+    m_actions.append(action);
     invokeKWinShortcut(DoorbellShortcut);
 }
 

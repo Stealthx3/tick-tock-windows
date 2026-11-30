@@ -30,7 +30,11 @@ FocusScope {
     property var groups: []
     readonly property string selectedId: currentIndex >= 0 && currentIndex < order.length ? order[currentIndex] : ""
 
+    readonly property bool pieOpen: pieLayer.pieOpen
+    // The pie could not open here (a module is missing): reported instead.
     signal windowPieRequested(var window)
+    signal pieEvent(string event, var data)
+    signal newWindowRequested(var action)
     signal keyPressed(int key, string selected, bool found)
 
     function refresh() {
@@ -79,7 +83,9 @@ FocusScope {
             w.closeWindow();
             event.accepted = true;
         } else if (event.key === Qt.Key_Space && w) {
-            windowPieRequested(w);
+            if (!pieLayer.open(w, Qt.point(deck.width / 2, deck.height / 2))) {
+                windowPieRequested(w);
+            }
             event.accepted = true;
         }
     }
@@ -121,5 +127,17 @@ FocusScope {
             onObjectAdded: (index, object) => object.parent = layout
             onObjectRemoved: (index, object) => object.parent = null
         }
+    }
+
+    // The window pie on the raised card (case study p. 54: Space opens it).
+    WindowPieLayer {
+        id: pieLayer
+        anchors.fill: parent
+        z: 1000
+        onOpened: info => deck.pieEvent("window-pie-opened", info)
+        onRan: (action, result) => deck.pieEvent("action", { type: action.type, window: action.window, side: action.side || "", checked: action.checked, result: result, from: "deck" })
+        onClosed: deck.pieEvent("window-pie-closed", {})
+        onUngroup: window => Shared.ungroup(Actions.idOf(window))
+        onNewWindow: action => deck.newWindowRequested(action)
     }
 }

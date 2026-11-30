@@ -8,12 +8,15 @@
 # their QML module) is used straight from the source tree; the session's
 # kwinrc switches them on as the shell package would.
 #
-# Usage: run-e2e.sh <case> <tick-tock-windows> <fake-input> <test-window> <source dir>
+# Usage: run-e2e.sh <case> <tick-tock-windows> <fake-input> <test-window> <source dir> <QML path>
+# The QML path holds Tick-Tock's modules for the window pie inside KWin; the
+# case "fallback" leaves it out.
 # TICKTOCK_TEST_KEEP=<dir> keeps the logs there. Skipped (exit 77) without a
 # render node: KWin 6.8's virtual backend then cannot composite, and the
 # overview is an effect.
 set -u
-CASE="$1"; HOST="$2"; FAKE="$3"; TESTWIN="$4"; SRC="$5"
+CASE="$1"; HOST="$2"; FAKE="$3"; TESTWIN="$4"; SRC="$5"; QMLPATH="${6:-}"
+[ "$CASE" = fallback ] && QMLPATH=""
 if [ ! -e /dev/dri/renderD128 ]; then
     echo "skipped: no render node (/dev/dri/renderD128)"
     exit 77
@@ -53,7 +56,7 @@ RC
 QUICK_BACKEND="${TICKTOCK_TEST_QUICK_BACKEND-software}"
 if [ -n "$QUICK_BACKEND" ]; then export QT_QUICK_BACKEND="$QUICK_BACKEND"; fi
 TT_HOME="$home" TT_CASE="$CASE" TT_HOST="$HOST" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" PYTHONUNBUFFERED=1 \
-QML_IMPORT_PATH="$home/qml" QT_QPA_PLATFORM=wayland  \
+QML_IMPORT_PATH="$home/qml${QMLPATH:+:$QMLPATH}" QT_QPA_PLATFORM=wayland  \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 \
 QT_LOGGING_RULES="qml.debug=true;js.debug=true;kwin_scripting.debug=true;kwin_tabbox.debug=true" \

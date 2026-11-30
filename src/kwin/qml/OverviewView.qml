@@ -44,8 +44,21 @@ FocusScope {
         return null;
     }
 
+    // The pie could not open here (a module is missing): the effect reports it.
     signal windowPieRequested(var window, point position)
+    signal pieEvent(string event, var data)
+    signal newWindowRequested(var action)
     signal done()
+
+    // Group with… (window pie, Move to…): the window waiting for the group it
+    // joins; the next group picked is the target.
+    property string pendingGroupWith: ""
+
+    function openWindowPie(window, position) {
+        if (!pieLayer.open(window, position)) {
+            windowPieRequested(window, position);
+        }
+    }
 
     function refresh() {
         windows = Shared.shownWindows(screen, KWin.Workspace.currentDesktop);
@@ -85,6 +98,13 @@ FocusScope {
     }
 
     function pickGroup(group) {
+        if (pendingGroupWith !== "") {
+            var joining = pendingGroupWith;
+            pendingGroupWith = "";
+            Shared.regroup(joining, group.key, windows);
+            pieEvent("grouped", { window: joining, target: group.key });
+            return;
+        }
         var ws = groupWindows(group);
         if (ws.length === 0) {
             return;
@@ -105,6 +125,54 @@ FocusScope {
         refresh();
     }
 
+    // Where every group (or spread window) sits on screen, for the reports.
+    function snapshot() {
+        var cells = [];
+        var layouts = [groupLayout, spreadLayout];
+        for (var l = 0; l < layouts.length; ++l) {
+            if (!layouts[l].visible) {
+                continue;
+            }
+            var kids = layouts[l].children;
+            for (var i = 0; i < kids.length; ++i) {
+                var c = kids[i].contentItem;
+                if (!c || c.objectName === "") {
+                    continue;
+                }
+                var p = c.mapToGlobal(0, 0);
+                cells.push({ key: c.objectName, windows: c.windows.map(Actions.idOf),
+                             rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)] });
+            }
+        }
+        return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey,
+                 groups: groups.length, cells: cells };
+    }
+    Timer {
+        id: settle
+        interval: 400
+        onTriggered: view.pieEvent("overview-view", view.snapshot())
+    }
+    onGroupsChanged: settle.restart()
+    onSpreadKeyChanged: settle.restart()
+
+    // Stall probe (docs/status.md, "The window pie inside KWin"): a 10 ms
+    // timer on KWin's thread; the longest gap between its ticks shows whether
+    // anything blocked that thread. Reported with every pie closing.
+    property real lastTick: 0
+    property real longestGap: 0
+    Timer {
+        interval: 10
+        repeat: true
+        running: true
+        onTriggered: {
+            var now = Date.now();
+            if (view.lastTick > 0) {
+                view.longestGap = Math.max(view.longestGap, now - view.lastTick);
+            }
+            view.lastTick = now;
+        }
+    }
+
     Component.onCompleted: refresh()
     Connections {
         target: KWin.Workspace
@@ -119,7 +187,9 @@ FocusScope {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            if (filterText !== "") {
+            if (pendingGroupWith !== "") {
+                pendingGroupWith = "";
+            } else if (filterText !== "") {
                 filterText = "";
             } else if (spreadKey !== "") {
                 spreadKey = "";
@@ -140,7 +210,7 @@ FocusScope {
             var g = groups[aimedIndex];
             var w = g ? windowById(g.windows[0]) : null;
             if (w) {
-                windowPieRequested(w, Qt.point(view.width / 2, view.height / 2));
+                openWindowPie(w, Qt.point(view.width / 2, view.height / 2));
             }
         } else if (event.text.length === 1 && event.text >= " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
             filterText += event.text;
@@ -242,12 +312,12 @@ FocusScope {
                     objectName: "group:" + cell.modelData.key
                     onClicked: (window, button) => {
                         if (button === Qt.RightButton) {
-                            view.windowPieRequested(window, mapToItem(view, width / 2, height / 2));
+                            view.openWindowPie(window, mapToItem(view, width / 2, height / 2));
                         } else {
                             view.pickGroup(cell.modelData);
                         }
                     }
-                    onPressAndHold: window => view.windowPieRequested(window, mapToItem(view, width / 2, height / 2))
+                    onPressAndHold: window => view.openWindowPie(window, mapToItem(view, width / 2, height / 2))
                 }
             }
             onObjectAdded: (index, object) => object.parent = groupLayout
@@ -285,12 +355,12 @@ FocusScope {
                     objectName: "window:" + Actions.idOf(wcell.modelData)
                     onClicked: (window, button) => {
                         if (button === Qt.RightButton) {
-                            view.windowPieRequested(window, mapToItem(view, width / 2, height / 2));
+                            view.openWindowPie(window, mapToItem(view, width / 2, height / 2));
                         } else {
                             view.switchTo(window);
                         }
                     }
-                    onPressAndHold: window => view.windowPieRequested(window, mapToItem(view, width / 2, height / 2))
+                    onPressAndHold: window => view.openWindowPie(window, mapToItem(view, width / 2, height / 2))
                 }
             }
             onObjectAdded: (index, object) => object.parent = spreadLayout
@@ -318,5 +388,33 @@ FocusScope {
                 onClicked: (window, button) => view.pickGroup(modelData)
             }
         }
+    }
+
+    // The window pie, over everything else in the overview (rule 5.18).
+    WindowPieLayer {
+        id: pieLayer
+        anchors.fill: parent
+        z: 1000
+        onOpened: info => {
+            view.longestGap = 0;
+            view.lastTick = 0;
+            view.pieEvent("window-pie-opened", info);
+        }
+        onRan: (action, result) => view.pieEvent("action", { type: action.type, window: action.window, side: action.side || "", checked: action.checked, result: result, from: "overview" })
+        onClosed: {
+            view.pieEvent("window-pie-closed", { longestGap: Math.round(view.longestGap) });
+            view.forceActiveFocus();
+            view.refresh();
+        }
+        onGroupWith: window => {
+            view.setMode("custom");
+            view.pendingGroupWith = Actions.idOf(window);
+            view.pieEvent("group-with", { window: view.pendingGroupWith });
+        }
+        onUngroup: window => {
+            Shared.ungroup(Actions.idOf(window));
+            view.pieEvent("ungrouped", { window: Actions.idOf(window) });
+        }
+        onNewWindow: action => view.newWindowRequested(action)
     }
 }

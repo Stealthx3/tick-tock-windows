@@ -37,12 +37,30 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND PYTHON3_EXECUTABLE AND Pl
     add_executable(windows-test-window e2e/testwindow.cpp)
     target_link_libraries(windows-test-window PRIVATE Qt6::Gui)
 
-    foreach(_case check)
+    # Tick-Tock's QML modules for the window pie inside KWin: this build's
+    # (org.ticktock.windows) and, standalone, the ones tests/e2e/lab-deps.sh
+    # installs (TICKTOCK_DEPS_QML_DIR); in the integration build they all sit
+    # in its bin folder.
+    set(_qml_path "${CMAKE_BINARY_DIR}/bin")
+    if(TICKTOCK_DEPS_QML_DIR)
+        set(_qml_path "${_qml_path}:${TICKTOCK_DEPS_QML_DIR}")
+    endif()
+    # tick-tock-input's matrix for the pie's PieInputArea inside KWin: set
+    # TICKTOCK_INPUT_MATRIX, or it is taken from lab-deps.sh's prefix.
+    set(TICKTOCK_INPUT_MATRIX "" CACHE FILEPATH "tick-tock-input's desktop-release1.json, for the end-to-end tests")
+    set(_matrix "${TICKTOCK_INPUT_MATRIX}")
+    if(NOT _matrix AND TICKTOCK_DEPS_QML_DIR AND EXISTS "${TICKTOCK_DEPS_QML_DIR}/../../share/tick-tock/input/desktop-release1.json")
+        get_filename_component(_matrix "${TICKTOCK_DEPS_QML_DIR}/../../share/tick-tock/input/desktop-release1.json" ABSOLUTE)
+    endif()
+    foreach(_case check ways deck pie fallback)
         add_test(NAME tick-tock-windows.e2e.${_case}
             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" ${_case}
                 $<TARGET_FILE:tick-tock-windows> $<TARGET_FILE:windows-fake-input>
-                $<TARGET_FILE:windows-test-window> "${PROJECT_SOURCE_DIR}")
+                $<TARGET_FILE:windows-test-window> "${PROJECT_SOURCE_DIR}" "${_qml_path}")
         set_tests_properties(tick-tock-windows.e2e.${_case} PROPERTIES LABELS e2e TIMEOUT 200 SKIP_RETURN_CODE 77)
+        if(_matrix)
+            set_property(TEST tick-tock-windows.e2e.${_case} PROPERTY ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${_matrix}")
+        endif()
     endforeach()
 else()
     message(STATUS "tick-tock-windows: the end-to-end tests need the host layer, kwin_wayland, python3 and plasma-wayland-protocols")

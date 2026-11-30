@@ -20,9 +20,27 @@ KWin.TabBoxSwitcher {
     // The switcher's item, declared directly so that it is a QObject child of
     // the switcher: KWin finds the window with findChild() to hand it the keys
     // (Q and Space) while Alt is held.
+    // While the window pie is open the deck stays up after Alt is let go,
+    // until the pie closes (KWin then no longer hides it by itself).
+    property bool pieOpen: false
+    property bool kwinDone: false
+    automaticallyHide: !pieOpen
+    onAboutToShow: kwinDone = false
+    // Letting go of Alt activates the chosen window; an open pie keeps the
+    // keyboard (Esc and the arrow keys still reach it).
+    onAboutToHide: {
+        kwinDone = true;
+        if (pieOpen) {
+            Qt.callLater(deckWindow.requestActivate);
+        }
+    }
+    onPieOpenChanged: if (!pieOpen && kwinDone) visible = false
+
+    TT.Reporter { id: hostAction; method: "RunAction" }
+
     Window {
         id: deckWindow
-        visible: tabBox.visible
+        visible: tabBox.visible || tabBox.pieOpen
         flags: Qt.BypassWindowManagerHint | Qt.FramelessWindowHint
         color: "transparent"
         x: tabBox.screenGeometry.x
@@ -34,10 +52,17 @@ KWin.TabBoxSwitcher {
 
         Loader {
             anchors.fill: parent
-            active: tabBox.visible
+            active: tabBox.visible || tabBox.pieOpen
             focus: true
             sourceComponent: TT.DeckView {
                 focus: true
+                onPieOpenChanged: tabBox.pieOpen = pieOpen // the DeckView's
+                onGroupsChanged: reporter.send("deck-groups", { groups: groups.map(function (g) { return { kind: g.kind, name: g.name, windows: g.windows }; }) })
+                onPieEvent: (event, data) => reporter.send(event, data)
+                onNewWindowRequested: action => {
+                    hostAction.arguments = [JSON.stringify(action)];
+                    hostAction.call();
+                }
                 model: tabBox.model
                 currentIndex: tabBox.currentIndex
                 onKeyPressed: (key, selected, found) => reporter.send("deck-key", { key: key, selected: selected, found: found })
