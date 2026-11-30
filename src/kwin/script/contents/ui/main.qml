@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The tick-tock-windows KWin script (declarative, no compiled code): runs the
+// window pie's actions in KWin. org.ticktock.Windows queues them and invokes
+// this script's shortcut, which has no key; the script then fetches the queue
+// over D-Bus (a KWin script can call out but cannot be called).
+import QtQuick
+import org.kde.kwin as KWin
+import org.ticktock.windows.kwin as TT
+
+Item {
+    id: root
+
+    TT.Reporter { id: reporter }
+
+    function describe(w) {
+        var set = TT.Actions.tileSetOf(KWin.Workspace, w);
+        return {
+            id: TT.Actions.idOf(w),
+            title: w.caption,
+            appId: TT.Shared.appId(w),
+            active: w.active,
+            minimized: w.minimized,
+            maximized: TT.Actions.isMaximized(w),
+            keepAbove: w.keepAbove,
+            onAllDesktops: w.onAllDesktops,
+            desktops: w.desktops.map(function (d) { return d.id; }),
+            screen: w.output ? w.output.name : "",
+            geometry: [Math.round(w.x), Math.round(w.y), Math.round(w.width), Math.round(w.height)],
+            tiled: !!w.tile,
+            tileSet: set.map(function (o) { return TT.Actions.idOf(o); }),
+            stackingOrder: w.stackingOrder
+        };
+    }
+
+    function runAll(list) {
+        for (var i = 0; i < list.length; ++i) {
+            var a = list[i];
+            if (a.type === "probe.windows") {
+                // For tests: every shown window and its state.
+                reporter.send("windows", {
+                    tag: a.tag || "",
+                    windows: TT.Shared.shownWindows(null, null).map(describe),
+                    desktops: KWin.Workspace.desktops.map(function (d) { return d.id; })
+                });
+                continue;
+            }
+            var result = TT.Actions.run(KWin.Workspace, a);
+            reporter.send("action", { type: a.type, window: a.window || "", tag: a.tag || "", result: result });
+        }
+    }
+
+    KWin.DBusCall {
+        id: take
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "TakeActions"
+        onFinished: returnValue => {
+            try {
+                root.runAll(JSON.parse(returnValue[0] || "[]"));
+            } catch (e) {
+                reporter.send("error", { message: String(e) });
+            }
+        }
+    }
+
+    KWin.ShortcutHandler {
+        name: "Tick-Tock Windows: run queued actions"
+        text: "Tick-Tock: run queued window actions (internal)"
+        sequence: ""
+        onActivated: take.call()
+    }
+
+    Component.onCompleted: reporter.send("script-loaded", { kwinScript: true })
+}

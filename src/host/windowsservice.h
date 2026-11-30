@@ -1,0 +1,71 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// org.ticktock.Windows on the session bus: the one D-Bus way into the window
+// overview for other components (The Timepiece's overview button, the home
+// pie's Windows slice), and the bridge between the shell and the KWin side of
+// this project (the overview effect and the tick-tock-windows KWin script),
+// which can call out over D-Bus but cannot be called. See docs/dbus-api.md.
+
+#pragma once
+
+#include <QJsonArray>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+
+class WindowsService : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.ticktock.Windows")
+
+    // State the KWin side reports, for The Timepiece (the lit overview button)
+    // and for the tests.
+    Q_PROPERTY(bool OverviewOpen READ overviewOpen)
+    Q_PROPERTY(QString OverviewSource READ overviewSource)
+    // For tests only: every report, one "event json" line each, oldest first.
+    Q_PROPERTY(QStringList Reports READ reports)
+
+public:
+    explicit WindowsService(QObject *parent = nullptr);
+
+    bool overviewOpen() const;
+    QString overviewSource() const;
+    QStringList reports() const;
+
+public Q_SLOTS:
+    // For other components.
+    /// Opens the window overview. `source` names the way in, for example
+    /// "timepiece" or "home"; it only reaches the reports.
+    void ShowOverview(const QString &source);
+
+    /// Queues one window action for the KWin script (docs/dbus-api.md, "Window
+    /// actions"), for example {"type":"window.tile","window":"{uuid}","side":"left"}.
+    void RunAction(const QString &actionJson);
+
+    // For the KWin side.
+    /// The way in the last ShowOverview named, once; empty when the overview
+    /// was opened by its own shortcut or gesture.
+    QString TakeOverviewSource();
+    /// The queued window actions as a JSON array, once.
+    QString TakeActions();
+    /// Something happened on the KWin side, as an event name and a JSON object.
+    void Report(const QString &event, const QString &json);
+
+    // For tests only.
+    /// Every report as a JSON array of {"event": ..., "data": {...}}.
+    QString ReportsJson() const;
+    void ClearReports();
+
+Q_SIGNALS:
+    void Reported(const QString &event, const QString &json);
+
+private:
+    void invokeKWinShortcut(const QString &name);
+
+    QString m_pendingSource;
+    QJsonArray m_actions;
+    bool m_overviewOpen = false;
+    QString m_overviewSource;
+    QStringList m_reports;
+};

@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Tick-Tock contributors"
+            }
+        ],
+        "Description": "Runs Tick-Tock's window pie actions in KWin",
+        "EnabledByDefault": false,
+        "Id": "tick-tock-windows",
+        "License": "GPL-2.0-or-later",
+        "Name": "Tick-Tock windows"
+    },
+    "X-Plasma-API": "declarativescript"
+}

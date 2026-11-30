@@ -1,0 +1,34 @@
+# org.ticktock.Windows: the D-Bus API
+
+**For other components** (The Timepiece's overview button, the home pie's Windows slice, context pies' title bar hook). The program `tick-tock-windows` (`src/host/main.cpp`) owns `org.ticktock.Windows` on the session bus, with the object `/Windows` and the interface `org.ticktock.Windows`. The session starts it with the shell's other components.
+
+## Opening the overview
+
+| Method | Does |
+|---|---|
+| `ShowOverview(s source)` | Opens the window overview (artbook rule 5.15: every way in opens the same overview). `source` names the way in, for example `"timepiece"` or `"home"`; it reaches only the reports and the `OverviewSource` property. |
+
+Example: `dbus-send --session --dest=org.ticktock.Windows /Windows org.ticktock.Windows.ShowOverview string:timepiece`
+
+How it works: the overview is the QML scene effect `ticktock-overview`, inside KWin. It registers the global shortcut **"Tick-Tock Window Overview"** (kglobalaccel component `kwin`, no key by default). `ShowOverview` invokes that shortcut through `org.kde.kglobalaccel /component/kwin invokeShortcut`. The effect then asks the program for the source. A caller can invoke the shortcut directly when the program is not running; the source then reads `"shortcut"`.
+
+| Property | Type | Meaning |
+|---|---|---|
+| `OverviewOpen` | b | The overview is open. For The Timepiece's button, lit while the overview is open (case study p. 54). PLACEHOLDER: polled; a change signal follows when The Timepiece asks for one. |
+| `OverviewSource` | s | The way in of the last opening. |
+
+## Window actions
+
+| Method | Does |
+|---|---|
+| `RunAction(s json)` | Runs one window action in KWin. The object is `{"type": ..., "window": "{internalId}", ...}` with tick-tock-context-pies' window pie action types (`docs/window-pie.md` there) and their args: `window.maximize`, `window.keep-on-top` (optional `checked`), `window.tile` (`side`: `left`, `right`, `top`, `bottom`, `top-left`, `top-right`, `bottom-left`, `bottom-right`), `window.close`, `window.minimize`, `window.all-desktops` (optional `checked`), `window.to-desktop` (`desktop`), `window.to-new-desktop`, `window.to-screen` (`screen`). Two more: `window.activate`, and `window.restore-tile-set`, which brings back every window that shares the window's tile layout, as one unit. |
+
+How it works: KWin scripts can call out over D-Bus but cannot be called. The program queues the action and invokes the shortcut **"Tick-Tock Windows: run queued actions"** of the KWin script `tick-tock-windows`. The script has no key and only fetches the queue (`TakeActions`) and runs it with KWin's scripting API (`src/kwin/qml/actions.js`).
+
+## For the KWin side only
+
+`TakeOverviewSource() → s`, `TakeActions() → s` (a JSON array) and `Report(s event, s json)`. The overview effect, the Alt+Tab deck and the KWin script report what happens: `overview-opened`, `overview-view`, `overview-closed`, `deck-opened`, `deck-flip`, `deck-closed`, `window-pie-requested`, `action`, `windows`, `error`. The signal `Reported(s event, s json)` carries every report.
+
+## For tests only
+
+`ReportsJson() → s` (every report, oldest first, as `[{"event": ..., "data": {...}}]`), `ClearReports()`, the property `Reports`, and the action type `probe.windows` (reports every shown window and its state as `windows`).

@@ -1,0 +1,70 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# End-to-end tests of tick-tock-windows in a headless nested KWin
+# (kwin_wayland --virtual, 1280x800), one case per run (driver.py, case_*).
+# The KWin side (the overview effect, the KWin script, the Alt+Tab deck and
+# their QML module) is used straight from the source tree; the session's
+# kwinrc switches them on as the shell package would.
+#
+# Usage: run-e2e.sh <case> <tick-tock-windows> <fake-input> <test-window> <source dir>
+# TICKTOCK_TEST_KEEP=<dir> keeps the logs there. Skipped (exit 77) without a
+# render node: KWin 6.8's virtual backend then cannot composite, and the
+# overview is an effect.
+set -u
+CASE="$1"; HOST="$2"; FAKE="$3"; TESTWIN="$4"; SRC="$5"
+if [ ! -e /dev/dri/renderD128 ]; then
+    echo "skipped: no render node (/dev/dri/renderD128)"
+    exit 77
+fi
+
+if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
+    home="$TICKTOCK_TEST_KEEP/$CASE"; rm -rf "$home"; mkdir -p "$home"
+else
+    home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
+fi
+mkdir -p "$home/config" "$home/runtime" "$home/data/kwin/effects" "$home/data/kwin/scripts" "$home/data/kwin/tabbox" \
+    "$home/state" "$home/qml/org/ticktock/windows"
+chmod 700 "$home/runtime"
+ln -s "$SRC/src/kwin/overview" "$home/data/kwin/effects/ticktock-overview"
+ln -s "$SRC/src/kwin/script" "$home/data/kwin/scripts/tick-tock-windows"
+ln -s "$SRC/src/kwin/deck" "$home/data/kwin/tabbox/ticktock-deck"
+ln -s "$SRC/src/kwin/qml" "$home/qml/org/ticktock/windows/kwin"
+# What the shell package sets (proposed to tick-tock-shell; see docs/status.md).
+cat >"$home/config/kwinrc" <<'RC'
+[Plugins]
+ticktock-overviewEnabled=true
+tick-tock-windowsEnabled=true
+overviewEnabled=false
+
+[TabBox]
+LayoutName=ticktock-deck
+
+[ElectricBorders]
+ElectricBorderTiling=true
+ElectricBorderMaximize=true
+ElectricBorderCornerRatio=0.25
+RC
+
+# Qt Quick's software renderer inside KWin by default: in the lab, KWin's own
+# windows (the Alt+Tab deck) get no GPU buffers and KWin aborts without it.
+# TICKTOCK_TEST_QUICK_BACKEND= (empty) runs KWin with Qt's default instead.
+QUICK_BACKEND="${TICKTOCK_TEST_QUICK_BACKEND-software}"
+if [ -n "$QUICK_BACKEND" ]; then export QT_QUICK_BACKEND="$QUICK_BACKEND"; fi
+TT_HOME="$home" TT_CASE="$CASE" TT_HOST="$HOST" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" PYTHONUNBUFFERED=1 \
+QML_IMPORT_PATH="$home/qml" QT_QPA_PLATFORM=wayland  \
+XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" \
+KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 \
+QT_LOGGING_RULES="qml.debug=true;js.debug=true;kwin_scripting.debug=true;kwin_tabbox.debug=true" \
+    timeout 170 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    --exit-with-session "$SRC/tests/e2e/driver.py" >"$home/kwin.log" 2>&1
+
+echo "--- result ($CASE)"; cat "$home/result" 2>/dev/null
+if [ -s "$home/result" ] && ! grep -q '^check .* FAIL' "$home/result" && grep -q '^done' "$home/result"; then
+    echo "ok: $CASE"
+    exit 0
+fi
+echo "--- app"; tail -n 30 "$home/app.log" 2>/dev/null
+echo "--- kwin"; grep -v '^dbus-daemon' "$home/kwin.log" | grep -i -E "qml|ticktock|tick-tock|error|warn" | tail -n 40
+exit 1

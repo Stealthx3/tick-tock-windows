@@ -1,0 +1,91 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// State shared by the overview effect, the Alt+Tab deck and the KWin script.
+// KWin loads effects, scripts and window switchers into one QML engine, so this
+// singleton is one object for all of them: the group mode and the hand-made
+// groups of Custom mode survive between openings and are the same in the deck.
+pragma Singleton
+
+import QtQuick
+import org.kde.kwin as KWin
+import "grouping.js" as Grouping
+import "actions.js" as Actions
+
+QtObject {
+    id: shared
+
+    // "app", "tile-sets", "custom" or "ungrouped" (grouping.js).
+    property string groupMode: Grouping.defaultMode
+    // Custom mode: window id -> group name.
+    property var customGroups: ({})
+
+    // Windows the overview and the deck show: application windows only
+    // (dialogs, panels, notifications and the like are left out), the way
+    // KWin's own switchers choose them.
+    function isShown(w) {
+        return w && w.normalWindow && !w.skipSwitcher && !w.deleted;
+    }
+
+    function shownWindows(screen, desktop) {
+        var out = [];
+        var list = Actions.allWindows(KWin.Workspace);
+        for (var i = 0; i < list.length; ++i) {
+            var w = list[i];
+            if (!isShown(w)) {
+                continue;
+            }
+            if (screen && w.output !== screen) {
+                continue;
+            }
+            if (desktop && !w.onAllDesktops && w.desktops.indexOf(desktop) < 0) {
+                continue;
+            }
+            out.push(w);
+        }
+        return out;
+    }
+
+    function appId(w) {
+        return w.desktopFileName || w.resourceClass || w.resourceName || "";
+    }
+
+    // PLACEHOLDER: KWin scripting has no app name; the desktop file id's last
+    // part stands in until the overview reads the desktop entry's Name.
+    function appName(w) {
+        var id = appId(w);
+        var parts = id.split(".");
+        return parts[parts.length - 1] || w.caption;
+    }
+
+    function describe(w, rank) {
+        var root = Actions.rootTileOf(w);
+        return {
+            id: Actions.idOf(w),
+            appId: appId(w),
+            appName: appName(w),
+            title: w.caption,
+            // KWin's stacking order: the most recently raised window is on
+            // top. The deck takes the true focus order from KWin's TabBox.
+            recency: rank && rank[Actions.idOf(w)] !== undefined ? rank[Actions.idOf(w)] : w.stackingOrder,
+            tileSet: root ? String(root) : "",
+            customGroup: customGroups[Actions.idOf(w)] || ""
+        };
+    }
+
+    // `rank` (optional): window id -> recency, when the caller knows the true
+    // focus order (the deck has it from KWin's TabBox).
+    function groups(windows, mode, rank) {
+        return Grouping.group(windows.map(function (w) { return describe(w, rank); }), mode || groupMode);
+    }
+
+    function regroup(id, targetKey, windows) {
+        var byId = {};
+        windows.forEach(function (w) { byId[Actions.idOf(w)] = w; });
+        customGroups = Grouping.regroup(customGroups, byId, id, targetKey);
+    }
+
+    function ungroup(id) {
+        customGroups = Grouping.ungroup(customGroups, id);
+    }
+}

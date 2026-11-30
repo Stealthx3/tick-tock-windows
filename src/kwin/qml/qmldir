@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+module org.ticktock.windows.kwin
+singleton Shared 0.1 Shared.qml
+Reporter 0.1 Reporter.qml
+GroupStack 0.1 GroupStack.qml
+OverviewView 0.1 OverviewView.qml
+DeckView 0.1 DeckView.qml
+Actions 0.1 actions.js
+Grouping 0.1 grouping.js
