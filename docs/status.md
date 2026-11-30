@@ -166,6 +166,11 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
   - the dragged window is the group's front window;
   - the drop's slide-in animations (260 ms in the motion studies) are not drawn yet.
 - **Group with…** switches the overview to Custom mode; the next group picked is the one joined (PLACEHOLDER: no document says how the group is picked).
+- **Alt+Tab quick tap and Shift+Tab** (case study p. 54; plan section 10): today KWin's own TabBox behaviour.
+  - A quick Alt+Tab switches to the previous window, and the deck shows only if Alt is held past KWin's delay.
+  - Shift+Tab flips backward, as plate wov-alttab's input line says.
+  - Whether the quick tap should skip the deck entirely is open.
+- **Card-flip timing** (case study p. 54): the deck uses the motion studies' 60 ms rise and 60 ms drop at authored speed (PLACEHOLDER speed factor 1). Open: the overlap of about 40 ms, which is not drawn, and the default speed that doubles every shell timing.
 - Group modes (PLACEHOLDER interpretations, plan section 10 "Default group mode and set of modes"):
   - By app is the default.
   - By app also keeps a tile set together as its own group, as plate wov-tray draws ("here by app, with the Research tile set kept together").
