@@ -16,6 +16,8 @@
 //   touch-down ID X Y | touch-move ID X Y | touch-up ID | touch-frame
 //                   touch points on the touch screen; end each change with touch-frame
 //   sleep MS
+// With the single argument "-" it reads such commands from stdin, one line
+// per batch, and answers each line with "ok" (one device for a session).
 
 #include "wayland-fake-input-client-protocol.h"
 
@@ -63,23 +65,9 @@ static void pause_ms(long ms)
     nanosleep(&t, NULL);
 }
 
-int main(int argc, char **argv)
+static int run(struct wl_display *display, int first, int argc, char **argv)
 {
-    struct wl_display *display = wl_display_connect(NULL);
-    if (!display) {
-        fprintf(stderr, "ticktock-fake-input: no Wayland display\n");
-        return 1;
-    }
-    struct wl_registry *registry = wl_display_get_registry(display);
-    wl_registry_add_listener(registry, &registryListener, NULL);
-    wl_display_roundtrip(display);
-    if (!fake) {
-        fprintf(stderr, "ticktock-fake-input: the compositor offers no org_kde_kwin_fake_input\n");
-        return 1;
-    }
-    org_kde_kwin_fake_input_authenticate(fake, "tick-tock tests", "end-to-end test input");
-
-    for (int i = 1; i < argc; ++i) {
+    for (int i = first; i < argc; ++i) {
         const char *cmd = argv[i];
         if (strcmp(cmd, "move") == 0 && i + 2 < argc) {
             if (fakeVersion < 2) {
@@ -147,6 +135,48 @@ int main(int argc, char **argv)
             return 2;
         }
         wl_display_roundtrip(display);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    struct wl_display *display = wl_display_connect(NULL);
+    if (!display) {
+        fprintf(stderr, "ticktock-fake-input: no Wayland display\n");
+        return 1;
+    }
+    struct wl_registry *registry = wl_display_get_registry(display);
+    wl_registry_add_listener(registry, &registryListener, NULL);
+    wl_display_roundtrip(display);
+    if (!fake) {
+        fprintf(stderr, "ticktock-fake-input: the compositor offers no org_kde_kwin_fake_input\n");
+        return 1;
+    }
+    org_kde_kwin_fake_input_authenticate(fake, "tick-tock tests", "end-to-end test input");
+
+    // "-": one device for the whole session, commands read from stdin, one
+    // line at a time, each answered with "ok" once done. KWin treats every
+    // client as a new input device, and KWin 6.6 drops the pointer of a later
+    // device inside a QML scene effect (docs/status.md).
+    if (argc == 2 && strcmp(argv[1], "-") == 0) {
+        char line[4096];
+        while (fgets(line, sizeof line, stdin)) {
+            char *tokens[256];
+            int n = 0;
+            for (char *t = strtok(line, " \t\n"); t && n < 256; t = strtok(NULL, " \t\n")) {
+                tokens[n++] = t;
+            }
+            const int rc = run(display, 0, n, tokens);
+            printf(rc == 0 ? "ok\n" : "error\n");
+            fflush(stdout);
+        }
+        wl_display_disconnect(display);
+        return 0;
+    }
+    const int rc = run(display, 1, argc, argv);
+    if (rc != 0) {
+        return rc;
     }
     wl_display_disconnect(display);
     return 0;

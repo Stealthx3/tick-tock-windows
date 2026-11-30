@@ -29,7 +29,7 @@ KWin.SceneEffect {
         onDone: effect.close()
         onWindowPieRequested: (window, position) => effect.windowPie(window, position, KWin.SceneView.screen)
         onPieEvent: (event, data) => reporter.send(event, data)
-        onNewWindowRequested: action => effect.runInHost(action)
+        onHostActionRequested: action => effect.runInHost(action)
     }
 
     function open(way) {

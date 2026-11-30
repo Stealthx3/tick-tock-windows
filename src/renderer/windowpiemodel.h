@@ -29,7 +29,8 @@ public:
 
     /// The menu document for one window. Keys follow context pies' WindowState:
     /// window, title, app, appId, maximized, canMaximize, keepOnTop,
-    /// canKeepOnTop, canTile, canClose, canMinimize, canOpenNewWindow,
+    /// canKeepOnTop, canTile, canClose, canMinimize, canOpenNewWindow, fullscreen,
+    /// canFullscreen, noBorder, canNoBorder, keepBelow,
     /// onAllDesktops, canChangeDesktop, desktops ([{id, name}]),
     /// currentDesktop, canCreateDesktop, otherScreens ([names]), grouped,
     /// canGroup. Missing keys keep WindowState's defaults.

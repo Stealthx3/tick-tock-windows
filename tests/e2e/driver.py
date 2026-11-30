@@ -91,8 +91,18 @@ def windows_by_title(tag="w"):
     return {w["title"]: w for w in probe(tag)["windows"]}
 
 
+_fake = None
+
+
 def fake(*args):
-    subprocess.run([FAKE] + [str(a) for a in args], stdout=APP_LOG, stderr=APP_LOG, timeout=30)
+    """One batch of input from the session's single fake device (fakeinput.c's
+    stdin mode): KWin 6.6 drops a later device's pointer inside the effect."""
+    global _fake
+    if _fake is None or _fake.poll() is not None:
+        _fake = subprocess.Popen([FAKE, "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=APP_LOG, text=True)
+    _fake.stdin.write(" ".join(str(a) for a in args) + "\n")
+    _fake.stdin.flush()
+    _fake.stdout.readline()
 
 
 def start_host():
@@ -261,6 +271,19 @@ def click_slice(pie, sid):
     return m
 
 
+def choose(pie, category, item=None):
+    """Clicks a slice; a category (rule 2.40, each slice a category) opens
+    its items as a node, and then `item` (default: the category's own action)."""
+    m = click_slice(pie, category)
+    if category == "minimize":
+        return m
+    level = report_after("window-pie-opened", m, lambda d: d.get("level", 1) >= 2, secs=2)
+    if level is None:
+        info("no items opened for", category)
+        return m
+    return click_slice(level, item or category)
+
+
 def overview_open():
     return "true" in dbus("Get", "string:org.ticktock.Windows", "string:OverviewOpen",
                           iface="org.freedesktop.DBus.Properties")
@@ -336,7 +359,7 @@ def case_deck():
     check("space-opens-the-pie", pie is not None, json.dumps(pie)[:300])
     if pie:
         target = pie["window"]
-        m2 = click_slice(pie, "minimize")
+        m2 = choose(pie, "minimize")
         a = report_after("action", m2, lambda d: d.get("type") == "window.minimize" and d.get("from") == "deck")
         check("deck-pie-acts", a is not None and a.get("result") == "ok", json.dumps(a))
         w = [x for x in probe("after-deck-pie")["windows"] if x["id"] == target]
@@ -370,7 +393,7 @@ def case_pie():
     check("hub-names-the-window", pie["hub"] == "Beta one", pie["hub"])
 
     # Maximize, without leaving the overview.
-    m = click_slice(pie, "maximize")
+    m = choose(pie, "maximize")
     a = report_after("action", m, lambda d: d.get("type") == "window.maximize")
     w = windows_by_title("max")["Beta one"]
     check("maximize", a is not None and a["result"] == "ok" and w["maximized"], json.dumps(a))
@@ -378,21 +401,21 @@ def case_pie():
     # Keep on top flips, and the pie stays open.
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0) or view
     pie = pie_on(view, ids["Beta one"])
-    m = click_slice(pie, "keep-on-top")
+    m = choose(pie, "keep-on-top")
     a = report_after("action", m, lambda d: d.get("type") == "window.keep-on-top")
     check("keep-on-top-flips", a is not None and a.get("checked") is True and windows_by_title("kt")["Beta one"]["keepAbove"], json.dumps(a))
     check("flip-keeps-the-pie-open", report_after("window-pie-closed", m, secs=0.5) is None)
-    fake("key", KEY["esc"], "sleep", 300)
+    fake("key", KEY["esc"], "sleep", 300, "key", KEY["esc"], "sleep", 300)  # back one level, then close
 
     # Tile left and right: the slices tile the way the screen edges do.
     pie = pie_on(view, ids["Beta one"])
-    m = click_slice(pie, "tile-right")
+    m = choose(pie, "tile-right")
     report_after("action", m, lambda d: d.get("type") == "window.tile")
     time.sleep(0.5)
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0) or view
     pie = pie_on(view, ids["Alpha one"]) or pie_on(view, ids["Alpha two"])
     tiled_left = pie["window"]
-    m = click_slice(pie, "tile-left")
+    m = choose(pie, "tile-left")
     report_after("action", m, lambda d: d.get("type") == "window.tile")
     time.sleep(0.5)
     ws = {w["id"]: w for w in probe("tiles")["windows"]}
@@ -423,18 +446,20 @@ def case_pie():
     pie = pie_on(view, ids[other])
     if pie and pie["window"] != ids[other]:
         info("pie opened on", pie["window"])
-    m = click_slice(pie, "minimize")
+    m = choose(pie, "minimize")
     a = report_after("action", m, lambda d: d.get("type") == "window.minimize")
     check("minimize", a is not None and windows_by_title("min")[other]["minimized"], json.dumps(a))
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0) or view
     pie = pie_on(view, ids["Beta one"])
     info("new-window slice", json.dumps(slice_of(pie, "new-window")) if pie else "no pie")
-    m = click_slice(pie, "new-window")
+    m = choose(pie, "new-window")
     a = report_after("action", m, lambda d: d.get("type") == "window.new-window", secs=10)
     check("new-window-starts-the-app", a is not None and a.get("result") == "ok", json.dumps(a))
     check("new-window-appears", bool(wait(lambda: "Beta new" in windows_by_title("nw"), 8)))
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0, secs=2) or view
     pie = pie_on(view, ids["Beta one"])
+    m = click_slice(pie, "close")
+    pie = report_after("window-pie-opened", m, lambda d: d.get("level", 1) >= 2, secs=2) or pie
     sl = slice_of(pie, "close")
     check("close-is-a-pull", sl is not None and sl["control"] == "pull", json.dumps(sl))
     cx, cy = pie["center"]
@@ -443,6 +468,61 @@ def case_pie():
          "move", sl["rim"][0], sl["rim"][1], "sleep", 200, "up", "left", "sleep", 500)
     closed = wait(lambda: "Beta one closed" in open(WIN_LOG).read(), 3)
     check("close-pulled-past-the-rim", bool(closed), "")
+    close_overview()
+
+    # The categories' other items (maintainer decision 2026-11-30), each on
+    # the window the pie opened on (a group's front window).
+    def by_id(tag):
+        return {w["id"]: w for w in probe(tag)["windows"]}
+
+    opened, view = open_overview("timepiece")
+    pie = pie_on(view, tiled_left)  # Beta one is closed by now
+    target = pie["window"]
+    m = choose(pie, "tile-left", "tile-top-left")
+    report_after("action", m, lambda d: d.get("type") == "window.tile")
+    time.sleep(0.5)
+    g = by_id("corner")[target]["geometry"]
+    check("tile-top-left-is-the-top-left-quarter", g == [0, 0, 640, 400], json.dumps(g))
+    view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0, secs=2) or view
+    pie = pie_on(view, target)
+    m = choose(pie, "keep-on-top", "keep-below")
+    a = report_after("action", m, lambda d: d.get("type") == "window.keep-below")
+    check("keep-below-flips", a is not None and by_id("kb")[a["window"]]["keepBelow"], json.dumps(a))
+    fake("key", KEY["esc"], "sleep", 300, "key", KEY["esc"], "sleep", 300)
+    pie = pie_on(view, target)
+    m = choose(pie, "maximize", "fullscreen")
+    a = report_after("action", m, lambda d: d.get("type") == "window.fullscreen")
+    check("fullscreen-flips", a is not None and by_id("fs")[a["window"]]["fullScreen"], json.dumps(a))
+    fake("key", KEY["esc"], "sleep", 300, "key", KEY["esc"], "sleep", 300)
+    close_overview()
+    opened, view = open_overview("timepiece")
+    new_id = (windows_by_title("fc").get("Beta new") or {}).get("id")
+    pie = pie_on(view, new_id) if new_id else None
+    if pie:
+        victim = pie["window"]
+        mm = click_slice(pie, "close")
+        pie = report_after("window-pie-opened", mm, lambda d: d.get("level", 1) >= 2, secs=2) or pie
+        sl = slice_of(pie, "force-close")
+        # Force close points back at the parent node (the Close category sits
+        # at 6 o'clock), so start the pull at the side of its sector, clear of
+        # the parent, and pull outward along that line.
+        import math
+        cx, cy = pie["center"]
+        a = math.radians(sl["angle"] + 18)
+        r0 = math.hypot(sl["point"][0] - cx, sl["point"][1] - cy)
+        r1 = math.hypot(sl["rim"][0] - cx, sl["rim"][1] - cy)
+        p0 = (round(cx + r0 * math.sin(a)), round(cy - r0 * math.cos(a)))
+        p1 = (round(cx + r1 * math.sin(a)), round(cy - r1 * math.cos(a)))
+        fake("move", p0[0], p0[1], "sleep", 150, "down", "left", "sleep", 100,
+             "move", (p0[0] + p1[0]) // 2, (p0[1] + p1[1]) // 2, "sleep", 100,
+             "move", p1[0], p1[1], "sleep", 200, "up", "left", "sleep", 500)
+        info("force-close level", json.dumps({"center": pie.get("center"), "level": pie.get("level"), "slice": sl}))
+        a = report_after("action", mm, lambda d: d.get("type") == "window.force-close", secs=3)
+        gone = wait(lambda: victim not in by_id("fc2"), 5)
+        check("force-close-ends-the-process", a is not None and a.get("result") == "ok" and bool(gone), json.dumps(a))
+    else:
+        check("force-close-ends-the-process", False, "no pie on Beta new")
+    fake("key", KEY["esc"], "sleep", 200, "key", KEY["esc"], "sleep", 200)  # whatever is left of the pie
     close_overview()
 
     # Leaks and stalls: open and close the pie 30 times, after 5 to warm up.
@@ -499,6 +579,36 @@ def case_fallback():
     check("still-open", overview_open())
     check("esc-closes", close_overview())
 
+
+
+def case_input_probe():
+    """Diagnostic (KWin 6.6.7): the pie's pointer input from one fake device
+    versus a second one. Not registered with CTest; run run-e2e.sh by hand."""
+    ids = setup()
+    if not ids:
+        return
+    opened, view = open_overview("timepiece")
+    c = cell_with(view, ids["Beta one"])
+    x, y = centre(c["rect"])
+    # One fake-input run: open the pie and choose Maximize, then its own item.
+    m = mark()
+    fake("move", x, y, "sleep", 100, "click", "right", "sleep", 700,
+         "move", x, y - 99, "sleep", 200, "click", "left", "sleep", 700, "click", "left", "sleep", 700)
+    a = report_after("window-pie-opened", m, lambda d: d.get("level", 1) >= 2, secs=2)
+    check("same-device", a is not None, "the Maximize category opened" if a else "")
+    close_overview()
+    opened, view = open_overview("timepiece")
+    c = cell_with(view, ids["Alpha one"]) or cell_with(view, ids["Alpha two"])
+    if not c:
+        check("second-device", False, "no Alpha group")
+        return
+    x, y = centre(c["rect"])
+    m = mark()
+    for batch in (("move", x, y, "sleep", 100, "click", "right", "sleep", 700),
+                  ("move", x, y - 99, "sleep", 200, "click", "left", "sleep", 700)):
+        subprocess.run([FAKE] + [str(a) for a in batch], stdout=APP_LOG, stderr=APP_LOG, timeout=30)  # a new device each
+    a = report_after("window-pie-opened", m, lambda d: d.get("level", 1) >= 2, secs=2)
+    check("second-device", a is not None, "the Maximize category opened" if a else "")
 
 
 def main():

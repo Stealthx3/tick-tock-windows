@@ -14,7 +14,7 @@
 # earlier run left there.
 set -eu
 image="$1"
-deps="$PWD/build-lab/deps"
+deps="${TICKTOCK_DEPS_DIR:-$PWD/build-lab/deps}" # the Dell lab: build-dell/deps
 prefix="$deps/$image/prefix"
 mkdir -p "$deps/src"
 for repo in tick-tock-pie-engine tick-tock-controls tick-tock-input tick-tock-context-pies; do
