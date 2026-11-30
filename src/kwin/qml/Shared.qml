@@ -133,6 +133,10 @@ QtObject {
         customGroups = Grouping.regroup(customGroups, byId, id, targetKey);
     }
 
+    function rename(oldName, newName) {
+        customGroups = Grouping.rename(customGroups, oldName, newName);
+    }
+
     function ungroup(id) {
         customGroups = Grouping.ungroup(customGroups, id);
     }

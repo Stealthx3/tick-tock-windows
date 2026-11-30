@@ -50,6 +50,67 @@ FocusScope {
     signal hostActionRequested(var action)
     signal done()
 
+    // Custom mode's drag to regroup (plate wov-group; motion studies, ovgroup).
+    readonly property bool customMode: Shared.groupMode === "custom" && spreadKey === ""
+    property var dragWindow: null
+    property string dragFrom: ""
+    property point dragPos: Qt.point(0, 0)
+    property string dropKey: ""      // a group's key, "new", or ""
+    property string renaming: ""     // the custom group whose name is being edited
+
+    function groupKeyAt(pos) {
+        if (newSlot.visible && newSlot.contains(newSlot.mapFromItem(view, pos.x, pos.y))) {
+            return "new";
+        }
+        var kids = groupLayout.children;
+        for (var i = 0; i < kids.length; ++i) {
+            var c = kids[i].contentItem;
+            if (c && c.objectName.indexOf("group:") === 0 && c.contains(c.mapFromItem(view, pos.x, pos.y))) {
+                return c.objectName.substring(6);
+            }
+        }
+        return "";
+    }
+    function beginDrag(window, from, pos) {
+        dragWindow = window;
+        dragFrom = from;
+        dragPos = pos;
+        dropKey = "";
+    }
+    function moveDrag(pos) {
+        dragPos = pos;
+        var key = groupKeyAt(pos);
+        dropKey = key === dragFrom ? "" : key;
+    }
+    function endDrag() {
+        if (!dragWindow) {
+            return;
+        }
+        var id = Actions.idOf(dragWindow);
+        var target = dropKey;
+        dragWindow = null;
+        dropKey = "";
+        if (target === "") {
+            return;
+        }
+        Shared.regroup(id, target, windows);
+        var name = Shared.customGroups[id] || "";
+        pieEvent("regrouped", { window: id, target: target, group: name });
+        // A group made here has its name ready to edit (plate wov-group).
+        if (target === "new" || target.indexOf("window:") === 0) {
+            renaming = name;
+        }
+    }
+    function finishRename(text) {
+        if (renaming !== "") {
+            var from = renaming;
+            renaming = "";
+            Shared.rename(from, text);
+            pieEvent("renamed", { from: from, to: text });
+        }
+        Qt.callLater(view.forceActiveFocus);
+    }
+
     // Group with… (window pie, Move to…): the window waiting for the group it
     // joins; the next group picked is the target.
     property string pendingGroupWith: ""
@@ -140,12 +201,21 @@ FocusScope {
                     continue;
                 }
                 var p = c.mapToGlobal(0, 0);
-                cells.push({ key: c.objectName, windows: c.windows.map(Actions.idOf),
+                cells.push({ key: c.objectName, name: c.name, windows: c.windows.map(Actions.idOf),
                              rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)] });
             }
         }
+        var modes = [];
+        for (var m = 0; m < modeRepeater.count; ++m) {
+            var it = modeRepeater.itemAt(m);
+            var q = it.mapToGlobal(0, 0);
+            modes.push({ mode: it.mode, rect: [Math.round(q.x), Math.round(q.y), Math.round(it.width), Math.round(it.height)] });
+        }
+        var slot = newSlot.mapToGlobal(0, 0);
         return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey,
-                 groups: groups.length, cells: cells };
+                 groups: groups.length, cells: cells, modes: modes,
+                 newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
+                 renaming: renaming };
     }
     Timer {
         id: settle
@@ -245,9 +315,11 @@ FocusScope {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 28
         Repeater {
+            id: modeRepeater
             model: [["app", "By app"], ["tile-sets", "Tile sets"], ["custom", "Custom"], ["ungrouped", "Ungrouped"]]
             delegate: Column {
                 required property var modelData
+                readonly property string mode: modelData[0]
                 spacing: 4
                 Text {
                     text: modelData[1]
@@ -310,6 +382,9 @@ FocusScope {
                     dimmed: !view.matches(cell.modelData)
                     speed: view.speed
                     objectName: "group:" + cell.modelData.key
+                    dropTarget: view.dropKey === cell.modelData.key
+                    // PLACEHOLDER wording: the plate shows a name for the drop.
+                    dropText: cell.modelData.kind === "custom" ? "Join " + cell.modelData.name : "New group with " + cell.modelData.name
                     onClicked: (window, button) => {
                         if (button === Qt.RightButton) {
                             view.openWindowPie(window, mapToItem(view, width / 2, height / 2));
@@ -318,6 +393,20 @@ FocusScope {
                         }
                     }
                     onPressAndHold: window => view.openWindowPie(window, mapToItem(view, width / 2, height / 2))
+                    onLabelDoubleClicked: if (cell.modelData.kind === "custom") view.renaming = cell.modelData.name
+
+                    DragHandler {
+                        target: null
+                        enabled: view.customMode
+                        onActiveChanged: {
+                            if (active) {
+                                view.beginDrag(cell.front, cell.modelData.key, view.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y));
+                            } else {
+                                view.endDrag();
+                            }
+                        }
+                        onCentroidChanged: if (active) view.moveDrag(view.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y))
+                    }
                 }
             }
             onObjectAdded: (index, object) => object.parent = groupLayout
@@ -387,6 +476,86 @@ FocusScope {
                 speed: view.speed
                 onClicked: (window, button) => view.pickGroup(modelData)
             }
+        }
+    }
+
+    // Custom mode: the empty slot that starts a new group (plate wov-group).
+    // PLACEHOLDER place and look: bottom centre, an outlined card.
+    Rectangle {
+        id: newSlot
+        visible: view.customMode
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 6
+        width: 180
+        height: 30
+        radius: 6
+        color: Qt.rgba(1, 1, 1, view.dropKey === "new" ? 0.2 : 0.06)
+        border.width: view.dropKey === "new" ? 3 : 1
+        border.color: view.dropKey === "new" ? view.amber : Qt.rgba(1, 1, 1, 0.4)
+        Text { anchors.centerIn: parent; color: "white"; text: "New group" }
+    }
+
+    // The window being dragged: it lifts, grows 3% and leans, and follows the
+    // pointer (motion studies, ovgroup: 120 ms).
+    KWin.WindowThumbnail {
+        visible: view.dragWindow !== null
+        client: view.dragWindow
+        z: 900
+        width: 220
+        height: view.dragWindow ? 220 * view.dragWindow.height / Math.max(1, view.dragWindow.width) : 0
+        x: view.dragPos.x - width / 2
+        y: view.dragPos.y - height / 2
+        scale: visible ? 1.03 : 1
+        rotation: visible ? -2 : 0
+        Behavior on scale { NumberAnimation { duration: 120 * view.speed } }
+        Behavior on rotation { NumberAnimation { duration: 120 * view.speed } }
+    }
+
+    // Naming a group (plate wov-group: "Group names can be renamed").
+    // PLACEHOLDER look: a plate under the mode switch.
+    Rectangle {
+        visible: view.renaming !== ""
+        z: 950
+        anchors.top: parent.top
+        anchors.topMargin: 60
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: 320
+        height: 40
+        radius: 20
+        color: Qt.rgba(0.05, 0.07, 0.1, 0.92)
+        border.color: view.amber
+        TextInput {
+            id: nameInput
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            verticalAlignment: TextInput.AlignVCenter
+            color: "white"
+            selectByMouse: true
+            // Only while naming: a hidden field must not keep the keyboard.
+            enabled: view.renaming !== ""
+            // Consumed here, so Enter does not also pick the aimed group.
+            Keys.onPressed: event => {
+                if (view.renaming === "") {
+                    return;
+                }
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                    view.finishRename(text);
+                    event.accepted = true;
+                } else if (event.key === Qt.Key_Escape) {
+                    view.finishRename(view.renaming);
+                    event.accepted = true;
+                }
+            }
+        }
+    }
+    onRenamingChanged: {
+        settle.restart();
+        if (renaming !== "") {
+            nameInput.text = renaming;
+            nameInput.selectAll();
+            nameInput.forceActiveFocus();
         }
     }
 

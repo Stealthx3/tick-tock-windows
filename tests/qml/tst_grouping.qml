@@ -58,6 +58,14 @@ TestCase {
         compare(g.a1, undefined);
     }
 
+    function test_rename() {
+        var g = { a1: "New group", b1: "New group", c1: "Work" };
+        var r = Grouping.rename(g, "New group", "Research");
+        compare(r, { a1: "Research", b1: "Research", c1: "Work" });
+        compare(Grouping.rename(r, "Research", "Work").a1, "Work 2"); // names stay unique
+        compare(Grouping.rename(r, "Research", "  "), r); // blank keeps the name
+    }
+
     function test_deckOrder() {
         compare(Grouping.deckOrder(sample()), ["b1", "a2", "a1", "c1", "c2"]);
     }

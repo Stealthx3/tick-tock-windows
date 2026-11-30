@@ -581,6 +581,75 @@ def case_fallback():
 
 
 
+def drag(frm, to, steps=6):
+    """Press at frm, move to `to` in steps, let go: one fake-input batch."""
+    batch = ["move", frm[0], frm[1], "sleep", 100, "down", "left", "sleep", 150]
+    for i in range(1, steps + 1):
+        batch += ["move", frm[0] + (to[0] - frm[0]) * i // steps, frm[1] + (to[1] - frm[1]) * i // steps, "sleep", 60]
+    batch += ["sleep", 200, "up", "left", "sleep", 500]
+    fake(*batch)
+
+
+LETTER = {"w": 17, "o": 24, "r": 19, "k": 37}
+
+
+def case_custom():
+    """Custom mode: drag to regroup, the new-group slot, naming (plate wov-group)."""
+    ids = setup()
+    if not ids:
+        return
+    opened, view = open_overview("timepiece")
+    mode = [x for x in view["modes"] if x["mode"] == "custom"][0]
+    m = mark()
+    x, y = centre(mode["rect"])
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 300)
+    view = report_after("overview-view", m, lambda d: d.get("mode") == "custom" and len(d.get("newSlot", [])) == 4)
+    check("custom-mode", view is not None and len(view["cells"]) == 3, json.dumps(view)[:300])
+    if not view:
+        return
+
+    # A window dropped on another window starts a group with it, its name
+    # ready to edit.
+    m = mark()
+    drag(centre(cell_with(view, ids["Alpha one"])["rect"]), centre(cell_with(view, ids["Beta one"])["rect"]))
+    d = report_after("regrouped", m)
+    check("drop-on-a-window-starts-a-group", d is not None and d["target"] == "window:" + ids["Beta one"], json.dumps(d))
+    view = report_after("overview-view", m, lambda d: d.get("renaming") != "", secs=2)
+    check("new-group-name-ready-to-edit", view is not None and view["renaming"] == "New group", json.dumps(view)[:200])
+    m = mark()
+    fake("key", 14, "sleep", 50, *sum([["key", LETTER[c], "sleep", 50] for c in "work"], []), "key", KEY["enter"], "sleep", 400)
+    d = report_after("renamed", m)
+    view = report_after("overview-view", m, lambda d: any(c["name"] == "work" for c in d.get("cells", [])), secs=2)
+    check("renamed", d is not None and d["to"] == "work" and view is not None, json.dumps(d))
+
+    # A window dropped on a group joins it.
+    m = mark()
+    group = [c for c in view["cells"] if c["name"] == "work"][0]
+    drag(centre(cell_with(view, ids["Alpha two"])["rect"]), centre(group["rect"]))
+    d = report_after("regrouped", m)
+    view = report_after("overview-view", m, lambda d: any(len(c["windows"]) == 3 for c in d.get("cells", [])), secs=2)
+    check("drop-on-a-group-joins-it", d is not None and d["group"] == "work" and view is not None, json.dumps(d))
+
+    # The empty slot starts a new group.
+    m = mark()
+    drag(centre(cell_with(view, ids["Alpha two"])["rect"]), centre(view["newSlot"]))
+    d = report_after("regrouped", m)
+    check("the-slot-starts-a-group", d is not None and d["target"] == "new", json.dumps(d))
+    fake("key", KEY["esc"], "sleep", 300)  # keep the offered name
+    view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) == 2 and d.get("renaming") == "", secs=2)
+    sets = group_sets([{"windows": c["windows"]} for c in view["cells"]]) if view else None
+    moved = d["window"] if d else ""  # the group's front window is the one dragged
+    rest = sorted(i for i in ids.values() if i != moved)
+    check("two-custom-groups", sets == sorted([rest, [moved]]), json.dumps(sets))
+    check("overview-closes", close_overview())
+
+    # The deck shows the same groups (one QML engine, one Shared state).
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 700, "keyup", KEY["alt"], "sleep", 300)
+    d = report_after("deck-groups", m, lambda d: len(d.get("groups", [])) > 0)
+    check("the-deck-has-them-too", d is not None and group_sets(d["groups"]) == sets, json.dumps(d)[:300])
+
+
 def case_input_probe():
     """Diagnostic (KWin 6.6.7): the pie's pointer input from one fake device
     versus a second one. Not registered with CTest; run run-e2e.sh by hand."""

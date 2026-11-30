@@ -7,14 +7,14 @@ Brief: Prompt 10 of `tick-tock-shell/docs/handoff/starting-prompts.md`.
 | Task | State |
 |---|---|
 | 1. Check first: a QML scene effect from KWin's Overview QML, group modes over libtaskmanager, KWin's tiles as one unit | Done (#3, merged). Reported below. |
-| 2. The window overview: every way in, group modes, spread a group, a window pie on a window | Done in `m5-window-pie`, except Custom mode's drag to regroup (Custom groups are made with the pie's Group with…; the drag is next). |
+| 2. The window overview: every way in, group modes, spread a group, a window pie on a window | Done, with Custom mode's drag to regroup (`m5-custom-drag`). |
 | 3. The Alt+Tab deck (TabBox package) | Done: flips one card at a time, switches windows, Q closes, Space opens the window pie. |
 | 4. The window pie from context pies' model, run against KWin | Done inside the overview and the deck (maintainer decision below), with the categories (maintainer decision 2026-11-30): Maximize holds Fullscreen and No border; Keep on top, Keep below; Tile right and left, their quarters; Close, Force close; New window, Shortcut… and Window rules; Minimize stays plain. Outside the overview, the pie belongs to context pies' title bar hook for now (Interface needs). |
 | 5. Screen-edge tiling | kwinrc lines in tick-tock-shell#23 (approved). The pie's tile slices point the way the edges tile (tested). |
 
 ## Exit check (Prompt 10, this project's share of M5): passes on all three, 2026-11-30
 
-In a nested KWin, all 7 tests on each:
+In a nested KWin, all tests on each (8 since `custom` joined):
 
 | System | Plasma | Rendering | Pie open/close ×30: KWin memory, longest gap on KWin's thread (10 ms timer) |
 |---|---|---|---|
@@ -35,6 +35,11 @@ The cases (`tests/e2e/driver.py`):
   - Maximize, Keep on top (a flip: the pie stays open), Minimize, New window (the app starts again), and Close pulled past the rim all act. The overview stays open.
   - The categories' items: the top-left quarter tile, Keep below, Fullscreen, and Force close pulled past the rim (the process ends). Shortcut… (KWin's own "Setup Window Shortcut") and Window rules (`kcm_kwinrules`, as KWin's menu opens it) run but are not tested: each opens a dialog.
   - **Tile sets come back as one unit:** the two windows tiled from the pie form one tile-set group, and picking it brings both back from minimized.
+- **`custom`: drag to regroup** (plate wov-group).
+  - In Custom mode, a window dropped on another window starts a group with it, named "New group" with the name ready to edit. Typing a name and Enter renames it.
+  - A window dropped on a group joins it.
+  - The empty slot starts a new group.
+  - The Alt+Tab deck shows the same groups.
 - **`fallback`:** with Tick-Tock's QML modules missing, the overview still opens, a pie request is reported instead, and Esc closes it.
 - **`check`:** the check-first measurements, below.
 
@@ -140,7 +145,6 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 ## Next
 
-- Custom mode: drag to regroup, the drop slot, renaming (plate wov-group).
 - The window pie outside the overview, if this project takes `org.ticktock.WindowPie` over from context pies (Interface needs).
 
 ## Linux machine checklist (not visible in the headless lab)
@@ -155,7 +159,18 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 - **The deck's pie after Alt is let go:** the pie stays open for the pointer (a right-click closes it, rule 1.12). The keyboard goes to the window KWin activates on release, because the deck's window bypasses the window manager and cannot take the focus back. While Alt is held, every key reaches the pie. PLACEHOLDER behaviour: no document says what letting go of Alt does to an open pie.
 - **A child slice pointing back at its parent node** (Force close, straight above the Close category's node) is hard to press on: the press lands on the parent node. The test starts the pull at the side of the sector. For the pie engine and context pies to look at, not decided here.
+- **Custom mode (PLACEHOLDER look and wording):**
+  - the empty slot is an outlined "New group" card at the bottom centre;
+  - the drop names itself "Join <group>", or "New group with <window>";
+  - a name is edited on a plate under the mode switch, and a double-click on a custom group's name edits it;
+  - the dragged window is the group's front window;
+  - the drop's slide-in animations (260 ms in the motion studies) are not drawn yet.
 - **Group with…** switches the overview to Custom mode; the next group picked is the one joined (PLACEHOLDER: no document says how the group is picked).
+- **Alt+Tab quick tap and Shift+Tab** (case study p. 54; plan section 10): today KWin's own TabBox behaviour.
+  - A quick Alt+Tab switches to the previous window, and the deck shows only if Alt is held past KWin's delay.
+  - Shift+Tab flips backward, as plate wov-alttab's input line says.
+  - Whether the quick tap should skip the deck entirely is open.
+- **Card-flip timing** (case study p. 54): the deck uses the motion studies' 60 ms rise and 60 ms drop at authored speed (PLACEHOLDER speed factor 1). Open: the overlap of about 40 ms, which is not drawn, and the default speed that doubles every shell timing.
 - Group modes (PLACEHOLDER interpretations, plan section 10 "Default group mode and set of modes"):
   - By app is the default.
   - By app also keeps a tile set together as its own group, as plate wov-tray draws ("here by app, with the Research tile set kept together").
