@@ -101,7 +101,7 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 ## Next
 
 - The decision on the window pie inside the overview; then the pie in the overview and the deck.
-- The window pie over a window outside the overview (the title bar hook's target), from context pies' model.
+- The window pie over a window outside the overview, from context pies' model, behind `org.ticktock.WindowPie.ContextTrigger` (see Interface needs).
 - Custom mode: drag to regroup, the drop slot, renaming.
 - The kwinrc proposal to tick-tock-shell.
 - End-to-end tests for every way in, the deck switching windows, the pie's slices and tile sets.
@@ -124,7 +124,7 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 - **From tick-tock-shell:** the kwinrc lines above in the shell package; `tick-tock-windows` started with the session.
 - **From tick-tock-timepiece and tick-tock-home-search:** call `ShowOverview` (routed by the integration session).
-- **From tick-tock-context-pies:** the title bar hook, once it lands, calls the window pie (this project's host, to come).
+- **From tick-tock-context-pies:** the title bar hook (`ticktock-titlebar`, from the context pies thread) reports the title bar's context trigger to `org.ticktock.WindowPie /WindowPie ContextTrigger(window, input, x, y, state)`. Context pies owns that name for now and opens the window pie; this project may take it over later. The interface will be in context pies' `docs/window-pie.md`. The window pie's actions here are planned against it (`RunAction` runs them in KWin), and this project builds no hook of its own.
 
 ## Milestone M0 (Groundwork): done
 
