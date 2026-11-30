@@ -117,6 +117,16 @@ Until then the overview and the deck **report** the request (`window-pie-request
 - On real hardware this cannot happen in the same way, but the stock switchers' windows work there; to check on the Linux machine.
 - The effect's own scene renders through KWin's context and is not affected.
 
+## Alt+Tab in the real session: the global theme shadowed the deck (fixed, 2026-11-30)
+
+**Found by the maintainer on the Dell** (the Tick-Tock session at tick-tock-shell `593a18b`): Alt+Tab opened Plasma's usual switcher.
+
+- KWin logged `Could not load window switcher package "org.kde.breeze.desktop". Falling back to default`.
+- **Cause:** Plasma's startplasma puts `~/.config/kdedefaults` first in `XDG_CONFIG_DIRS`, ahead of the session's own folder. The global theme's `kdedefaults/kwinrc` sets `[TabBox] LayoutName=org.kde.breeze.desktop`, which shadowed the session's `LayoutName=ticktock-deck`.
+- **What else the theme sets there:** on the Dell, only `[TabBox] LayoutName` and the window decoration (`[org.kde.kdecoration2]`). The session's `[Plugins]` keys (the overview effect, the KWin script, KWin's Overview off, so the four-finger swipe is ours) and `[ElectricBorders]` (tiling) are not shadowed.
+- **Fix (tick-tock-shell):** `LayoutName[$i]=ticktock-deck`. KConfig reads lower-priority files first, and an entry marked immutable there cannot be overridden by files read later: `kdedefaults`, and the user's own `kwinrc` too (checked with `kreadconfig6` on the Dell). Only the Tick-Tock session reads that folder, so a plain Plasma session on the same account is untouched, and nothing is written to the user's config.
+- **Tests:** the e2e harness now builds a real session's config stack: a `kdedefaults` folder with Breeze's switcher, ahead of the session's folder. With the marker dropped (`TICKTOCK_TEST_TABBOX_IMMUTABLE=0`), `deck` fails with KWin's same message; with it, all 8 tests pass on the Dell.
+
 ## In tick-tock-shell's session (task 5, and the overview)
 
 kwinrc lines for the shell package, in tick-tock-shell#23 (with an autostart entry for `tick-tock-windows`):
@@ -128,7 +138,7 @@ tick-tock-windowsEnabled=true
 overviewEnabled=false
 
 [TabBox]
-LayoutName=ticktock-deck
+LayoutName[$i]=ticktock-deck
 
 [ElectricBorders]
 ElectricBorderTiling=true
