@@ -34,15 +34,25 @@ ln -s "$SRC/src/kwin/overview" "$home/data/kwin/effects/ticktock-overview"
 ln -s "$SRC/src/kwin/script" "$home/data/kwin/scripts/tick-tock-windows"
 ln -s "$SRC/src/kwin/deck" "$home/data/kwin/tabbox/ticktock-deck"
 ln -s "$SRC/src/kwin/qml" "$home/qml/org/ticktock/windows/kwin"
-# What the shell package sets (proposed to tick-tock-shell; see docs/status.md).
-cat >"$home/config/kwinrc" <<'RC'
+# The config stack of a real Tick-Tock session: Plasma's startplasma puts
+# ~/.config/kdedefaults (the global theme's defaults) first in XDG_CONFIG_DIRS,
+# ahead of the session's own folder (tick-tock-shell's session/xdg). The
+# Breeze theme sets [TabBox] LayoutName there, so the session marks its
+# switcher immutable ([$i]) and wins (found on the Dell lab, 2026-11-30).
+# TICKTOCK_TEST_TABBOX_IMMUTABLE=0 drops the marker, to show the shadowing.
+mkdir -p "$home/kdedefaults" "$home/session-xdg"
+printf '[TabBox]\nLayoutName=org.kde.breeze.desktop\n\n[org.kde.kdecoration2]\nlibrary=org.kde.breeze\ntheme=Breeze\n' >"$home/kdedefaults/kwinrc"
+marker='[$i]'
+[ "${TICKTOCK_TEST_TABBOX_IMMUTABLE:-1}" = 0 ] && marker=''
+# What the shell package sets (tick-tock-shell's session/xdg/kwinrc).
+cat >"$home/session-xdg/kwinrc" <<RC
 [Plugins]
 ticktock-overviewEnabled=true
 tick-tock-windowsEnabled=true
 overviewEnabled=false
 
 [TabBox]
-LayoutName=ticktock-deck
+LayoutName${marker}=ticktock-deck
 
 [ElectricBorders]
 ElectricBorderTiling=true
@@ -57,7 +67,7 @@ QUICK_BACKEND="${TICKTOCK_TEST_QUICK_BACKEND-software}"
 if [ -n "$QUICK_BACKEND" ]; then export QT_QUICK_BACKEND="$QUICK_BACKEND"; fi
 TT_HOME="$home" TT_CASE="$CASE" TT_HOST="$HOST" TT_FAKE="$FAKE" TT_TESTWIN="$TESTWIN" PYTHONUNBUFFERED=1 \
 QML_IMPORT_PATH="$home/qml${QMLPATH:+:$QMLPATH}" QT_QPA_PLATFORM=wayland  \
-XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" \
+XDG_CONFIG_HOME="$home/config" XDG_CONFIG_DIRS="$home/kdedefaults:$home/session-xdg:/etc/xdg" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 \
 QT_LOGGING_RULES="qml.debug=true;js.debug=true;kwin_scripting.debug=true;kwin_tabbox.debug=true;org.ticktock.input.debug=true" \
     timeout 170 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
