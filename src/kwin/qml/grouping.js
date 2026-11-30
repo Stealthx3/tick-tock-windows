@@ -121,6 +121,26 @@ function regroup(customGroups, windowsById, id, targetKey, newName) {
     return out;
 }
 
+// Renames a Custom-mode group; the new name is made unique. Returns the new map.
+function rename(customGroups, oldName, newName) {
+    var name = newName.trim();
+    if (name === "" || name === oldName) {
+        return customGroups;
+    }
+    var others = {};
+    for (var k in customGroups) {
+        if (customGroups[k] !== oldName) {
+            others[k] = customGroups[k];
+        }
+    }
+    name = uniqueName(others, name);
+    var out = {};
+    for (var j in customGroups) {
+        out[j] = customGroups[j] === oldName ? name : customGroups[j];
+    }
+    return out;
+}
+
 function ungroup(customGroups, id) {
     var out = {};
     for (var k in customGroups) {

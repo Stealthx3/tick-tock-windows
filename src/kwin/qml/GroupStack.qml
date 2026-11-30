@@ -26,6 +26,10 @@ Item {
     property bool dimmed: false
     // Speed factor for every timing (the default shell speed is 2x authored).
     property real speed: 1
+    // Custom mode: a dragged window is aimed at this group (plate wov-group:
+    // "outlines it in amber and names the drop").
+    property bool dropTarget: false
+    property string dropText: ""
 
     readonly property int shown: Math.min(windows.length, 4)
     // PLACEHOLDER sizes.
@@ -35,6 +39,7 @@ Item {
 
     signal clicked(var window, int button)
     signal pressAndHold(var window)
+    signal labelDoubleClicked()
 
     opacity: dimmed ? 0.25 : 1
     Behavior on opacity { NumberAnimation { duration: 140 * stack.speed } } // motion studies: 140 ms (guess)
@@ -85,6 +90,24 @@ Item {
         }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -8
+        z: 200
+        color: "transparent"
+        radius: 8
+        border.width: 3
+        border.color: stack.amber
+        visible: stack.dropTarget
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.top
+            anchors.bottomMargin: 4
+            color: stack.amber
+            text: stack.dropText
+        }
+    }
+
     Text {
         id: label
         anchors.bottom: parent.bottom
@@ -94,5 +117,9 @@ Item {
         elide: Text.ElideRight
         color: "white"
         text: stack.windows.length > 1 ? stack.name + "  ·  " + stack.windows.length : stack.name
+        MouseArea {
+            anchors.fill: parent
+            onDoubleClicked: stack.labelDoubleClicked()
+        }
     }
 }
