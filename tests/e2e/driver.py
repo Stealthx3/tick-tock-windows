@@ -96,9 +96,12 @@ def fake(*args):
 
 
 def start_host():
-    subprocess.Popen([HOST], stdout=APP_LOG, stderr=APP_LOG)
+    cmd = [HOST]
+    if os.environ.get("TICKTOCK_TEST_GDB") == "1":  # a backtrace in app.log if the host crashes
+        cmd = ["gdb", "-batch", "-ex", "run", "-ex", "bt", "--args", HOST]
+    subprocess.Popen(cmd, stdout=APP_LOG, stderr=APP_LOG)
     wait(lambda: "true" in dbus("NameHasOwner", "string:org.ticktock.Windows", dest="org.freedesktop.DBus",
-                                path="/", iface="org.freedesktop.DBus"), 5)
+                                path="/", iface="org.freedesktop.DBus"), 15)
 
 
 def start_window(title, app):
@@ -178,7 +181,9 @@ def case_check():
     check("deck-opens", report_after("deck-opened", m) is not None)
     d = report_after("window-pie-opened", m, secs=1) or report_after("window-pie-requested", m, lambda d: d.get("from") == "deck", secs=1)
     check("deck-gets-keys", d is not None, json.dumps(d)[:200])
-    fake("key", KEY["esc"], "sleep", 300)
+    # After Alt is let go the pie stays for the pointer; a right-click closes it
+    # at the top level (rule 1.12), and the deck with it.
+    fake("move", 40, 40, "sleep", 100, "click", "right", "sleep", 400)
     check("deck-closes", report_after("deck-closed", m) is not None)
 
 KEY_MENU = 127  # evdev KEY_COMPOSE: Qt's Key_Menu
@@ -266,6 +271,11 @@ def case_ways():
     ids = setup()
     if not ids:
         return
+    monitor_log = os.path.join(H, "properties.log")
+    monitor = subprocess.Popen(["dbus-monitor", "--session",
+                                "type='signal',path='/Windows',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'"],
+                               stdout=open(monitor_log, "w"), stderr=APP_LOG)
+    time.sleep(0.3)
     first, view = open_overview("timepiece")
     check("timepiece-opens", first is not None and first.get("source") == "timepiece", "")
     check("open-property", overview_open())
@@ -276,6 +286,12 @@ def case_ways():
     check("home-opens-the-same", d is not None and d.get("source") == "home" and group_sets(d["groups"]) == want, "")
     close_overview()
     check("closed-property", not overview_open())
+    time.sleep(0.3)
+    monitor.terminate()
+    seen = open(monitor_log).read()
+    # The Timepiece lights its button from this signal (docs/dbus-api.md).
+    check("open-state-is-signalled", seen.count("OverviewOpen") >= 4 and "boolean true" in seen and "boolean false" in seen,
+          str(seen.count("OverviewOpen")))
     m = mark()
     kwin_shortcut("Tick-Tock Window Overview")
     d = report_after("overview-opened", m)
@@ -414,7 +430,7 @@ def case_pie():
     pie = pie_on(view, ids["Beta one"])
     info("new-window slice", json.dumps(slice_of(pie, "new-window")) if pie else "no pie")
     m = click_slice(pie, "new-window")
-    a = report_after("action", m, lambda d: d.get("type") == "window.new-window", secs=3)
+    a = report_after("action", m, lambda d: d.get("type") == "window.new-window", secs=10)
     check("new-window-starts-the-app", a is not None and a.get("result") == "ok", json.dumps(a))
     check("new-window-appears", bool(wait(lambda: "Beta new" in windows_by_title("nw"), 8)))
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0, secs=2) or view

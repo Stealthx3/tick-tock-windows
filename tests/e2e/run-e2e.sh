@@ -59,7 +59,7 @@ TT_HOME="$home" TT_CASE="$CASE" TT_HOST="$HOST" TT_FAKE="$FAKE" TT_TESTWIN="$TES
 QML_IMPORT_PATH="$home/qml${QMLPATH:+:$QMLPATH}" QT_QPA_PLATFORM=wayland  \
 XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1 QT_FORCE_STDERR_LOGGING=1 \
-QT_LOGGING_RULES="qml.debug=true;js.debug=true;kwin_scripting.debug=true;kwin_tabbox.debug=true" \
+QT_LOGGING_RULES="qml.debug=true;js.debug=true;kwin_scripting.debug=true;kwin_tabbox.debug=true;org.ticktock.input.debug=true" \
     timeout 170 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
     --exit-with-session "$SRC/tests/e2e/driver.py" >"$home/kwin.log" 2>&1
 

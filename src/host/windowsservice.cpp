@@ -64,8 +64,11 @@ void WindowsService::RunAction(const QString &actionJson)
                            {QStringLiteral("window"), action.value(QLatin1String("window"))},
                            {QStringLiteral("app"), app}};
         if (service) {
-            auto *job = new KIO::ApplicationLauncherJob(service);
-            job->start();
+            // After the D-Bus call has returned.
+            QMetaObject::invokeMethod(this, [service] {
+                auto *job = new KIO::ApplicationLauncherJob(service);
+                job->start();
+            }, Qt::QueuedConnection);
             report.insert(QStringLiteral("result"), QStringLiteral("ok"));
         } else {
             report.insert(QStringLiteral("result"), QStringLiteral("no-app"));
@@ -92,11 +95,22 @@ QString WindowsService::TakeActions()
 void WindowsService::Report(const QString &event, const QString &json)
 {
     const QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+    const bool wasOpen = m_overviewOpen;
     if (event == QLatin1String("overview-opened")) {
         m_overviewOpen = true;
         m_overviewSource = o.value(QLatin1String("source")).toString();
     } else if (event == QLatin1String("overview-closed")) {
         m_overviewOpen = false;
+    }
+    if (m_overviewOpen != wasOpen) {
+        // For The Timepiece's lit overview button (docs/dbus-api.md).
+        QDBusMessage changed = QDBusMessage::createSignal(QStringLiteral("/Windows"),
+                                                          QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                          QStringLiteral("PropertiesChanged"));
+        changed << QStringLiteral("org.ticktock.Windows")
+                << QVariantMap{{QStringLiteral("OverviewOpen"), m_overviewOpen}, {QStringLiteral("OverviewSource"), m_overviewSource}}
+                << QStringList();
+        QDBusConnection::sessionBus().send(changed);
     }
     m_reports.append(event + QLatin1Char(' ') + json);
     Q_EMIT Reported(event, json);

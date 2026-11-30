@@ -6,11 +6,47 @@ Brief: Prompt 10 of `tick-tock-shell/docs/handoff/starting-prompts.md`.
 
 | Task | State |
 |---|---|
-| 1. Check first: a QML scene effect from KWin's Overview QML, group modes over libtaskmanager, KWin's tiles as one unit | **Reported below, measured in the lab** (branch `m5-check-first`). One decision needed: the window pie inside the overview. |
-| 2. The window overview: every way in, group modes, spread a group, a window pie on a window | First version in `m5-check-first`: the effect, By app and Tile sets grouping, spreading, filtering, the mode switch, `ShowOverview`. Custom mode's drag, and the pie, to come. |
-| 3. The Alt+Tab deck (TabBox package) | First version in `m5-check-first`: loads, flips, takes Q and Space. |
-| 4. The window pie from context pies' model, run against KWin | The actions run in KWin (`RunAction`, every action type of `docs/window-pie.md` there). The pie itself: next. |
-| 5. Screen-edge tiling | kwinrc lines below, to propose to tick-tock-shell. |
+| 1. Check first: a QML scene effect from KWin's Overview QML, group modes over libtaskmanager, KWin's tiles as one unit | Done (#3, merged). Reported below. |
+| 2. The window overview: every way in, group modes, spread a group, a window pie on a window | Done in `m5-window-pie`, except Custom mode's drag to regroup (Custom groups are made with the pie's Group with…; the drag is next). |
+| 3. The Alt+Tab deck (TabBox package) | Done: flips one card at a time, switches windows, Q closes, Space opens the window pie. |
+| 4. The window pie from context pies' model, run against KWin | Done inside the overview and the deck (maintainer decision below). Outside the overview, the pie belongs to context pies' title bar hook for now (Interface needs). |
+| 5. Screen-edge tiling | kwinrc lines in tick-tock-shell#23 (approved). The pie's tile slices point the way the edges tile (tested). |
+
+## Exit check (Prompt 10, this project's share of M5): passes on Plasma 6.8.3; not yet on 6.6.7 LTS
+
+Branch `m5-window-pie`, in a headless nested KWin, 2026-11-30:
+
+- **Arch with Plasma 6.8.3:** 7 of 7 tests.
+- **Ubuntu 26.04 with Plasma 6.6.7 LTS:** 5 of 7. `check`, `ways`, `fallback` and the unit tests pass. **`deck` and `pie` fail: on KWin 6.6.7 the pie inside KWin gets no pointer input.**
+  - The pie opens, both in the overview and in the deck, and the keyboard reaches it.
+  - Pointer events reach the pie's window with the position frozen where the pie opened, and no button press arrives at all. A plain `PointHandler` and `HoverHandler` beside the pie see nothing either; the pie's item covers the screen.
+  - The same overview's own group cells do take clicks on 6.6.7 before the pie opens.
+  - Not explained yet; the next step is reading KWin 6.6's `QuickSceneEffect` and internal-window pointer delivery against 6.8's. Until then the pie inside KWin is pointer-usable on Plasma 6.8 only.
+
+The cases (`tests/e2e/driver.py`):
+
+- **`ways`: every way in opens the same overview.** `ShowOverview("timepiece")`, `ShowOverview("home")`, the effect's own shortcut and Alt+Tab all show the same groups. `OverviewOpen` follows it, and every change emits `PropertiesChanged`. The four-finger swipe cannot be faked in a nested session (Linux machine checklist).
+- **`deck`: the Alt+Tab deck switches windows.** One Tab switches to the previous window, two cross into another group, Space opens the window pie on the raised card and its slice acts, Q closes the raised window.
+- **`pie`: the window pie's slices act on the window, inside the overview.**
+  - Eight slices clockwise from the top in the artbook's order. Tile right at 3 o'clock and Tile left at 9 tile the right and left halves, as the edges do.
+  - Maximize, Keep on top (a flip: the pie stays open), Minimize, New window (the app starts again), and Close pulled past the rim all act. The overview stays open.
+  - **Tile sets come back as one unit:** the two windows tiled from the pie form one tile-set group, and picking it brings both back from minimized.
+- **`fallback`:** with Tick-Tock's QML modules missing, the overview still opens, a pie request is reported instead, and Esc closes it.
+- **`check`:** the check-first measurements, below.
+
+## The window pie inside KWin (maintainer decision, 2026-11-30)
+
+**Decision (the maintainer's, option (a) of the check-first report):** KWin's QML engine loads Tick-Tock's Qt-only QML modules for the window pie inside the overview and the Alt+Tab deck. These are the pie engine, controls, input, context pies' renderer and this project's `org.ticktock.windows`. This is compiled code inside the compositor, but not a KWin plugin: no KWin API and no KWin ABI.
+
+How the integration session's guardrails are kept:
+
+- **Qt-only modules only.** `org.ticktock.windows` (this project's renderer) links Qt and context pies' C++ standard-library core (`windowPieDocument`). No Plasma and no host-layer code is loaded into KWin; the host program stays outside.
+- **No blocking calls and no D-Bus round trips on KWin's thread.** The pie's menu is computed in place (`WindowPie.document()`). Chosen actions run at once through KWin's own window API (`actions.js`). Only New window leaves KWin, as a one-way D-Bus call to `org.ticktock.Windows`, which starts the app.
+- **A missing module falls back.** `WindowPieLayer.qml` loads the pie on first use through a Loader. If a module is missing or fails, it reports the request instead (`window-pie-requested`, PLACEHOLDER), and the overview keeps working (test `fallback`).
+- **Measured, no leak and no stall** (test `pie`, 30 openings and closings of the pie inside the overview after 5 to warm up, Arch 6.8.3, software rendering):
+  - KWin's resident memory grew by 40 KB (195,588 to 195,628 KB).
+  - The longest gap between ticks of a 10 ms timer on KWin's thread, while the pie was open, was 25 ms (median 21 ms). This is the timer's resolution under software rendering, not a stall.
+  - Not measured: the one-time cost of loading the modules at the first opening (the probe restarts when the pie opens). Linux machine checklist.
 
 ## Check first (task 1): measured 2026-11-30
 
@@ -47,7 +83,7 @@ In the lab guest, in a headless nested KWin, on Arch with Plasma 6.8.3 and Ubunt
   - it activates itself on show.
   - Measured: Space reports the window pie request for the raised window.
 
-### The window pie inside the overview: needs a decision (see Open points)
+### The window pie inside the overview: decided (see "The window pie inside KWin" above)
 
 The overview grabs all input. `QuickSceneEffect` takes the keyboard and intercepts the pointer while it runs (`effect/quickeffect.cpp`, `startInternal`), so a pie on its own layer-shell surface gets no input over it. Drawing the pie inside the overview needs one of three things:
 
@@ -72,9 +108,9 @@ Until then the overview and the deck **report** the request (`window-pie-request
 - On real hardware this cannot happen in the same way, but the stock switchers' windows work there; to check on the Linux machine.
 - The effect's own scene renders through KWin's context and is not affected.
 
-## Proposed for tick-tock-shell's session (task 5, and the overview)
+## In tick-tock-shell's session (task 5, and the overview)
 
-kwinrc lines for the shell package (not yet proposed as a pull request):
+kwinrc lines for the shell package, in tick-tock-shell#23 (with an autostart entry for `tick-tock-windows`):
 
 ```ini
 [Plugins]
@@ -95,20 +131,26 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 ## Interfaces
 
-- **`org.ticktock.Windows.ShowOverview(s source)`**, for The Timepiece's overview button (`source` "timepiece") and the home pie's Windows slice ("home"). See `docs/dbus-api.md`. The property `OverviewOpen` says whether the overview is open, for the lit button.
+- **`org.ticktock.Windows.ShowOverview(s source)`**, for The Timepiece's overview button (`source` "timepiece") and the home pie's Windows slice ("home"). See `docs/dbus-api.md`. The property `OverviewOpen` says whether the overview is open, for the lit button, and emits `PropertiesChanged` when it changes.
 - **`org.ticktock.Windows.RunAction(s json)`** runs a window pie action in KWin, for the title bar hook's pie host.
 
 ## Next
 
-- The decision on the window pie inside the overview; then the pie in the overview and the deck.
-- The window pie over a window outside the overview, from context pies' model, behind `org.ticktock.WindowPie.ContextTrigger` (see Interface needs).
-- Custom mode: drag to regroup, the drop slot, renaming.
-- The kwinrc proposal to tick-tock-shell.
-- End-to-end tests for every way in, the deck switching windows, the pie's slices and tile sets.
+- **The pie's pointer input inside KWin 6.6.7** (above): find why, and fix or work around it. The supported range includes 6.6 LTS.
+- Custom mode: drag to regroup, the drop slot, renaming (plate wov-group).
+- The window pie outside the overview, if this project takes `org.ticktock.WindowPie` over from context pies (Interface needs).
+
+## Linux machine checklist (not visible in the headless lab)
+
+- The overview, the deck and the pie as drawn: thumbnails, stacks, the amber raised card, the pie over the overview.
+- The four-finger swipe up on a touchpad.
+- The deck with Qt Quick's default (GPU) renderer: in the lab, KWin's own windows need `QT_QUICK_BACKEND=software`.
+- The first opening of the pie inside KWin: how long loading the modules takes.
 
 ## Open points
 
-- **The window pie inside the overview and the deck** (above): (a), (b) or (c). For the maintainer, through the integration session.
+- **The deck's pie after Alt is let go:** the pie stays open for the pointer (a right-click closes it, rule 1.12). The keyboard goes to the window KWin activates on release, because the deck's window bypasses the window manager and cannot take the focus back. While Alt is held, every key reaches the pie. PLACEHOLDER behaviour: no document says what letting go of Alt does to an open pie.
+- **Group with…** switches the overview to Custom mode; the next group picked is the one joined (PLACEHOLDER: no document says how the group is picked).
 - Group modes (PLACEHOLDER interpretations, plan section 10 "Default group mode and set of modes"):
   - By app is the default.
   - By app also keeps a tile set together as its own group, as plate wov-tray draws ("here by app, with the Research tile set kept together").
@@ -124,6 +166,7 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 - **From tick-tock-shell:** the kwinrc lines above in the shell package; `tick-tock-windows` started with the session.
 - **From tick-tock-timepiece and tick-tock-home-search:** call `ShowOverview` (routed by the integration session).
+- **Version pins (tick-tock-shell):** the pie inside the overview needs tick-tock-context-pies at `13359b2` or later (the window pie model and `ContextPie.qml`); the current pin `551344d` predates both. The e2e test needs tick-tock-input's matrix (`TICKTOCK_INPUT_MATRIX`, or the prefix that `tests/e2e/lab-deps.sh` installs).
 - **From tick-tock-context-pies:** the title bar hook (`ticktock-titlebar`, from the context pies thread) reports the title bar's context trigger to `org.ticktock.WindowPie /WindowPie ContextTrigger(window, input, x, y, state)`. Context pies owns that name for now and opens the window pie; this project may take it over later. The interface will be in context pies' `docs/window-pie.md`. The window pie's actions here are planned against it (`RunAction` runs them in KWin), and this project builds no hook of its own.
 
 ## Milestone M0 (Groundwork): done

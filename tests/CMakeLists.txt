@@ -49,8 +49,13 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND PYTHON3_EXECUTABLE AND Pl
     # TICKTOCK_INPUT_MATRIX, or it is taken from lab-deps.sh's prefix.
     set(TICKTOCK_INPUT_MATRIX "" CACHE FILEPATH "tick-tock-input's desktop-release1.json, for the end-to-end tests")
     set(_matrix "${TICKTOCK_INPUT_MATRIX}")
-    if(NOT _matrix AND TICKTOCK_DEPS_QML_DIR AND EXISTS "${TICKTOCK_DEPS_QML_DIR}/../../share/tick-tock/input/desktop-release1.json")
-        get_filename_component(_matrix "${TICKTOCK_DEPS_QML_DIR}/../../share/tick-tock/input/desktop-release1.json" ABSOLUTE)
+    if(NOT _matrix AND TICKTOCK_DEPS_QML_DIR)
+        # <prefix>/lib/qml or, on Debian and Ubuntu, <prefix>/lib/<arch>/qml.
+        foreach(_up ../.. ../../..)
+            if(NOT _matrix AND EXISTS "${TICKTOCK_DEPS_QML_DIR}/${_up}/share/tick-tock/input/desktop-release1.json")
+                get_filename_component(_matrix "${TICKTOCK_DEPS_QML_DIR}/${_up}/share/tick-tock/input/desktop-release1.json" ABSOLUTE)
+            endif()
+        endforeach()
     endif()
     foreach(_case check ways deck pie fallback)
         add_test(NAME tick-tock-windows.e2e.${_case}

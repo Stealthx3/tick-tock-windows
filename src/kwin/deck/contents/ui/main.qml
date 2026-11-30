@@ -26,14 +26,10 @@ KWin.TabBoxSwitcher {
     property bool kwinDone: false
     automaticallyHide: !pieOpen
     onAboutToShow: kwinDone = false
-    // Letting go of Alt activates the chosen window; an open pie keeps the
-    // keyboard (Esc and the arrow keys still reach it).
-    onAboutToHide: {
-        kwinDone = true;
-        if (pieOpen) {
-            Qt.callLater(deckWindow.requestActivate);
-        }
-    }
+    // Letting go of Alt activates the chosen window. An open pie stays for the
+    // pointer; the keyboard has gone to that window (the deck's window bypasses
+    // the window manager and cannot take it back). Open point in status.md.
+    onAboutToHide: kwinDone = true
     onPieOpenChanged: if (!pieOpen && kwinDone) visible = false
 
     TT.Reporter { id: hostAction; method: "RunAction" }
