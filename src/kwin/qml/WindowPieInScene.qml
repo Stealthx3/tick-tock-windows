@@ -25,7 +25,7 @@ Item {
     signal pieClosed()
     signal groupWith(var window)
     signal ungroup(var window)
-    signal newWindow(var action)
+    signal hostAction(var action)
 
     function openFor(window, position) {
         var json = TTW.WindowPie.document(Shared.pieState(window));
@@ -65,6 +65,7 @@ Item {
             }
         }
         return {
+            level: levels.length,
             window: target ? Actions.idOf(target) : "",
             hub: cp.controller.hubLabel,
             center: l ? [Math.round(origin.x + l.x), Math.round(origin.y + l.y)] : [],
@@ -92,11 +93,42 @@ Item {
                 ungroup(w);
             }
             return;
-        case "window.new-window":
-            newWindow(a);
+        }
+        var forHost = Actions.forHost(KWin.Workspace, a);
+        if (forHost) {
+            hostAction(forHost); // one way, to org.ticktock.Windows
             return;
         }
-        ran(a, Actions.run(KWin.Workspace, a));
+        var result = Actions.run(KWin.Workspace, a);
+        if (result === "shortcut") {
+            // KWin's own dialog for the window's activation shortcut, on the
+            // window just activated. One way: nothing waits for it.
+            setupShortcut.call();
+            result = "ok";
+        }
+        ran(a, result);
+    }
+
+    KWin.DBusCall {
+        id: setupShortcut
+        service: "org.kde.kglobalaccel"
+        path: "/component/kwin"
+        dbusInterface: "org.kde.kglobalaccel.Component"
+        method: "invokeShortcut"
+        arguments: ["Setup Window Shortcut"]
+    }
+
+    // A category opens its items as a new level: report it like an opening.
+    property int shownLevels: 0
+    Connections {
+        target: cp.controller
+        function onChanged() {
+            var n = cp.open ? cp.controller.levels.length : 0;
+            if (n > scene.shownLevels && scene.shownLevels > 0) {
+                scene.opened(scene.describe());
+            }
+            scene.shownLevels = n;
+        }
     }
 
     ContextPie {

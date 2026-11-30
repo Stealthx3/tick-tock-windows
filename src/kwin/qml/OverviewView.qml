@@ -47,7 +47,7 @@ FocusScope {
     // The pie could not open here (a module is missing): the effect reports it.
     signal windowPieRequested(var window, point position)
     signal pieEvent(string event, var data)
-    signal newWindowRequested(var action)
+    signal hostActionRequested(var action)
     signal done()
 
     // Group with… (window pie, Move to…): the window waiting for the group it
@@ -415,6 +415,6 @@ FocusScope {
             Shared.ungroup(Actions.idOf(window));
             view.pieEvent("ungrouped", { window: Actions.idOf(window) });
         }
-        onNewWindow: action => view.newWindowRequested(action)
+        onHostAction: action => view.hostActionRequested(action)
     }
 }

@@ -105,7 +105,33 @@ function restoreTileSet(workspace, front) {
     return set.length;
 }
 
+// Actions KWin's scripting cannot run, which go to org.ticktock.Windows one
+// way: New window starts the app, Force close ends its process, Window rules
+// opens KWin's rules for it (as KWin's own window menu does).
+var hostTypes = ["window.new-window", "window.force-close", "window.rules"];
+
+function forHost(workspace, action) {
+    if (hostTypes.indexOf(action.type) < 0) {
+        return null;
+    }
+    var out = {};
+    for (var k in action) {
+        out[k] = action[k];
+    }
+    var w = findWindow(workspace, action.window || "");
+    if (w && action.type === "window.force-close") {
+        out.pid = w.pid;
+    }
+    return out;
+}
+
+function flip(action, current) {
+    return action.checked !== undefined ? !!action.checked : !current;
+}
+
 // Runs one action object; returns a short result string for the reports.
+// "shortcut" means: the window is active, now invoke KWin's "Setup Window
+// Shortcut" (a global shortcut; the caller does it, one way).
 function run(workspace, action) {
     var w = findWindow(workspace, action.window || "");
     if (!w) {
@@ -125,8 +151,20 @@ function run(workspace, action) {
         }
         return "ok";
     case "window.keep-on-top":
-        w.keepAbove = action.checked !== undefined ? !!action.checked : !w.keepAbove;
+        w.keepAbove = flip(action, w.keepAbove);
         return "ok";
+    case "window.keep-below":
+        w.keepBelow = flip(action, w.keepBelow);
+        return "ok";
+    case "window.fullscreen":
+        w.fullScreen = flip(action, w.fullScreen);
+        return "ok";
+    case "window.no-border":
+        w.noBorder = flip(action, w.noBorder);
+        return "ok";
+    case "window.shortcut":
+        activate(workspace, w);
+        return "shortcut";
     case "window.minimize":
         w.minimized = true;
         return "ok";
@@ -144,7 +182,7 @@ function run(workspace, action) {
         return "ok";
     }
     case "window.all-desktops":
-        w.onAllDesktops = action.checked !== undefined ? !!action.checked : !w.onAllDesktops;
+        w.onAllDesktops = flip(action, w.onAllDesktops);
         return "ok";
     case "window.to-desktop": {
         var ds = workspace.desktops;

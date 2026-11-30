@@ -105,6 +105,13 @@ QtObject {
             canMinimize: w.minimizable,
             // The host starts the app again (org.ticktock.Windows).
             canOpenNewWindow: appId(w) !== "",
+            fullscreen: w.fullScreen,
+            canFullscreen: w.fullScreenable,
+            noBorder: w.noBorder,
+            // PLACEHOLDER: scripting cannot ask whether KWin may change the
+            // border; KWin ignores the request when it may not.
+            canNoBorder: true,
+            keepBelow: w.keepBelow,
             onAllDesktops: w.onAllDesktops,
             canChangeDesktop: true,
             desktops: desktops,

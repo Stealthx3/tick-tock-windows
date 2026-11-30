@@ -22,7 +22,7 @@ Item {
     signal closed()
     signal groupWith(var window)
     signal ungroup(var window)
-    signal newWindow(var action)
+    signal hostAction(var action)
 
     /// Opens the window pie for a KWin window at `position` (in this item).
     /// False when the pie cannot open here.
@@ -56,6 +56,6 @@ Item {
         function onPieClosed() { layer.closed(); }
         function onGroupWith(window) { layer.groupWith(window); }
         function onUngroup(window) { layer.ungroup(window); }
-        function onNewWindow(action) { layer.newWindow(action); }
+        function onHostAction(action) { layer.hostAction(action); }
     }
 }

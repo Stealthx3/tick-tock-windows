@@ -24,6 +24,8 @@ Item {
             minimized: w.minimized,
             maximized: TT.Actions.isMaximized(w),
             keepAbove: w.keepAbove,
+            keepBelow: w.keepBelow,
+            fullScreen: w.fullScreen,
             onAllDesktops: w.onAllDesktops,
             desktops: w.desktops.map(function (d) { return d.id; }),
             screen: w.output ? w.output.name : "",
@@ -46,9 +48,37 @@ Item {
                 });
                 continue;
             }
+            var forHost = TT.Actions.forHost(KWin.Workspace, a);
+            if (forHost) {
+                // Force close came through the host without the process id;
+                // send it back with it (one way).
+                hostAction.arguments = [JSON.stringify(forHost)];
+                hostAction.call();
+                continue;
+            }
             var result = TT.Actions.run(KWin.Workspace, a);
+            if (result === "shortcut") {
+                setupShortcut.call();
+                result = "ok";
+            }
             reporter.send("action", { type: a.type, window: a.window || "", tag: a.tag || "", result: result });
         }
+    }
+
+    KWin.DBusCall {
+        id: hostAction
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "RunAction"
+    }
+    KWin.DBusCall {
+        id: setupShortcut
+        service: "org.kde.kglobalaccel"
+        path: "/component/kwin"
+        dbusInterface: "org.kde.kglobalaccel.Component"
+        method: "invokeShortcut"
+        arguments: ["Setup Window Shortcut"]
     }
 
     KWin.DBusCall {

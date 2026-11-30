@@ -9,19 +9,22 @@ Brief: Prompt 10 of `tick-tock-shell/docs/handoff/starting-prompts.md`.
 | 1. Check first: a QML scene effect from KWin's Overview QML, group modes over libtaskmanager, KWin's tiles as one unit | Done (#3, merged). Reported below. |
 | 2. The window overview: every way in, group modes, spread a group, a window pie on a window | Done in `m5-window-pie`, except Custom mode's drag to regroup (Custom groups are made with the pie's Group with…; the drag is next). |
 | 3. The Alt+Tab deck (TabBox package) | Done: flips one card at a time, switches windows, Q closes, Space opens the window pie. |
-| 4. The window pie from context pies' model, run against KWin | Done inside the overview and the deck (maintainer decision below). Outside the overview, the pie belongs to context pies' title bar hook for now (Interface needs). |
+| 4. The window pie from context pies' model, run against KWin | Done inside the overview and the deck (maintainer decision below), with the categories (maintainer decision 2026-11-30): Maximize holds Fullscreen and No border; Keep on top, Keep below; Tile right and left, their quarters; Close, Force close; New window, Shortcut… and Window rules; Minimize stays plain. Outside the overview, the pie belongs to context pies' title bar hook for now (Interface needs). |
 | 5. Screen-edge tiling | kwinrc lines in tick-tock-shell#23 (approved). The pie's tile slices point the way the edges tile (tested). |
 
-## Exit check (Prompt 10, this project's share of M5): passes on Plasma 6.8.3; not yet on 6.6.7 LTS
+## Exit check (Prompt 10, this project's share of M5): passes on all three, 2026-11-30
 
-Branch `m5-window-pie`, in a headless nested KWin, 2026-11-30:
+In a nested KWin, all 7 tests on each:
 
-- **Arch with Plasma 6.8.3:** 7 of 7 tests.
-- **Ubuntu 26.04 with Plasma 6.6.7 LTS:** 5 of 7. `check`, `ways`, `fallback` and the unit tests pass. **`deck` and `pie` fail: on KWin 6.6.7 the pie inside KWin gets no pointer input.**
-  - The pie opens, both in the overview and in the deck, and the keyboard reaches it.
-  - Pointer events reach the pie's window with the position frozen where the pie opened, and no button press arrives at all. A plain `PointHandler` and `HoverHandler` beside the pie see nothing either; the pie's item covers the screen.
-  - The same overview's own group cells do take clicks on 6.6.7 before the pie opens.
-  - Not explained yet; the next step is reading KWin 6.6's `QuickSceneEffect` and internal-window pointer delivery against 6.8's. Until then the pie inside KWin is pointer-usable on Plasma 6.8 only.
+| System | Plasma | Rendering | Pie open/close ×30: KWin memory, longest gap on KWin's thread (10 ms timer) |
+|---|---|---|---|
+| Lab guest, Arch container | 6.8.3 | software (llvmpipe) | +0 KB, 23 ms |
+| Lab guest, Ubuntu 26.04 container | 6.6.7 LTS | software (llvmpipe) | +56 KB, 32 ms |
+| The Dell lab (Ubuntu 26.10, Intel HD 530) | 6.7.5 | GPU, Qt Quick's default renderer | +0 KB, 41 ms |
+
+**The "pointer bug" on 6.6.7 was the test harness, not the pie.** Each run of the fake-input tool is a new input device for KWin. On KWin 6.6.7, the pointer of a device that connects after the pie has opened never reaches Tick-Tock's pie inside KWin, in the overview effect and in the deck's window alike, while the device that opened the pie keeps working (diagnostic case `input_probe`, run by hand). KWin 6.8.3 passed the same tests with a new device per step; 6.7.5 was only run the new way. A real session has its devices from the start, so users should not meet it; a mouse plugged in while the overview is open is on the Linux machine checklist. The tests now drive one fake device for the whole session (`fakeinput.c`'s stdin mode).
+
+On the Dell, the deck works with Qt Quick's GPU renderer, so the lab's `QT_QUICK_BACKEND=software` is a lab-only workaround.
 
 The cases (`tests/e2e/driver.py`):
 
@@ -30,6 +33,7 @@ The cases (`tests/e2e/driver.py`):
 - **`pie`: the window pie's slices act on the window, inside the overview.**
   - Eight slices clockwise from the top in the artbook's order. Tile right at 3 o'clock and Tile left at 9 tile the right and left halves, as the edges do.
   - Maximize, Keep on top (a flip: the pie stays open), Minimize, New window (the app starts again), and Close pulled past the rim all act. The overview stays open.
+  - The categories' items: the top-left quarter tile, Keep below, Fullscreen, and Force close pulled past the rim (the process ends). Shortcut… (KWin's own "Setup Window Shortcut") and Window rules (`kcm_kwinrules`, as KWin's menu opens it) run but are not tested: each opens a dialog.
   - **Tile sets come back as one unit:** the two windows tiled from the pie form one tile-set group, and picking it brings both back from minimized.
 - **`fallback`:** with Tick-Tock's QML modules missing, the overview still opens, a pie request is reported instead, and Esc closes it.
 - **`check`:** the check-first measurements, below.
@@ -136,7 +140,6 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 ## Next
 
-- **The pie's pointer input inside KWin 6.6.7** (above): find why, and fix or work around it. The supported range includes 6.6 LTS.
 - Custom mode: drag to regroup, the drop slot, renaming (plate wov-group).
 - The window pie outside the overview, if this project takes `org.ticktock.WindowPie` over from context pies (Interface needs).
 
@@ -144,12 +147,14 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 - The overview, the deck and the pie as drawn: thumbnails, stacks, the amber raised card, the pie over the overview.
 - The four-finger swipe up on a touchpad.
-- The deck with Qt Quick's default (GPU) renderer: in the lab, KWin's own windows need `QT_QUICK_BACKEND=software`.
+- On Plasma 6.6: a mouse plugged in while the overview or the deck's pie is open (see "The pointer bug on 6.6.7").
+- The deck with Qt Quick's default (GPU) renderer: done on the Dell (6.7.5).
 - The first opening of the pie inside KWin: how long loading the modules takes.
 
 ## Open points
 
 - **The deck's pie after Alt is let go:** the pie stays open for the pointer (a right-click closes it, rule 1.12). The keyboard goes to the window KWin activates on release, because the deck's window bypasses the window manager and cannot take the focus back. While Alt is held, every key reaches the pie. PLACEHOLDER behaviour: no document says what letting go of Alt does to an open pie.
+- **A child slice pointing back at its parent node** (Force close, straight above the Close category's node) is hard to press on: the press lands on the parent node. The test starts the pull at the side of the sector. For the pie engine and context pies to look at, not decided here.
 - **Group with…** switches the overview to Custom mode; the next group picked is the one joined (PLACEHOLDER: no document says how the group is picked).
 - Group modes (PLACEHOLDER interpretations, plan section 10 "Default group mode and set of modes"):
   - By app is the default.

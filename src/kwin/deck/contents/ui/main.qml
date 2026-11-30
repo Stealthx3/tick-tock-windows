@@ -55,7 +55,7 @@ KWin.TabBoxSwitcher {
                 onPieOpenChanged: tabBox.pieOpen = pieOpen // the DeckView's
                 onGroupsChanged: reporter.send("deck-groups", { groups: groups.map(function (g) { return { kind: g.kind, name: g.name, windows: g.windows }; }) })
                 onPieEvent: (event, data) => reporter.send(event, data)
-                onNewWindowRequested: action => {
+                onHostActionRequested: action => {
                     hostAction.arguments = [JSON.stringify(action)];
                     hostAction.call();
                 }

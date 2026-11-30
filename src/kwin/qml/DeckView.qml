@@ -34,7 +34,7 @@ FocusScope {
     // The pie could not open here (a module is missing): reported instead.
     signal windowPieRequested(var window)
     signal pieEvent(string event, var data)
-    signal newWindowRequested(var action)
+    signal hostActionRequested(var action)
     signal keyPressed(int key, string selected, bool found)
 
     function refresh() {
@@ -138,6 +138,6 @@ FocusScope {
         onRan: (action, result) => deck.pieEvent("action", { type: action.type, window: action.window, side: action.side || "", checked: action.checked, result: result, from: "deck" })
         onClosed: deck.pieEvent("window-pie-closed", {})
         onUngroup: window => Shared.ungroup(Actions.idOf(window))
-        onNewWindow: action => deck.newWindowRequested(action)
+        onHostAction: action => deck.hostActionRequested(action)
     }
 }

@@ -8,6 +8,11 @@
 #include <QDBusPendingCall>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
+#include <QStandardPaths>
+
+#include <csignal>
+#include <unistd.h>
 
 #include <KIO/ApplicationLauncherJob>
 #include <KService>
@@ -59,7 +64,14 @@ void WindowsService::RunAction(const QString &actionJson)
     // docs/window-pie.md: args.app is the desktop file id).
     if (action.value(QLatin1String("type")).toString() == QLatin1String("window.new-window")) {
         const QString app = action.value(QLatin1String("app")).toString();
-        const KService::Ptr service = KService::serviceByDesktopName(app);
+        KService::Ptr service = KService::serviceByDesktopName(app);
+        if (!service) {
+            // KService's cache may not have caught up with a new desktop file.
+            const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, app + QStringLiteral(".desktop"));
+            if (!file.isEmpty()) {
+                service = KService::Ptr(new KService(file));
+            }
+        }
         QJsonObject report{{QStringLiteral("type"), QStringLiteral("window.new-window")},
                            {QStringLiteral("window"), action.value(QLatin1String("window"))},
                            {QStringLiteral("app"), app}};
@@ -74,6 +86,31 @@ void WindowsService::RunAction(const QString &actionJson)
             report.insert(QStringLiteral("result"), QStringLiteral("no-app"));
         }
         Report(QStringLiteral("action"), QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Compact)));
+        return;
+    }
+    const QString type = action.value(QLatin1String("type")).toString();
+    const QString window = action.value(QLatin1String("window")).toString();
+    // Force close ends the window's process, as KWin's own Kill does. The
+    // KWin side adds the process id; without one the action goes there first.
+    if (type == QLatin1String("window.force-close") && action.contains(QLatin1String("pid"))) {
+        const qint64 pid = action.value(QLatin1String("pid")).toInteger();
+        const bool ok = pid > 1 && pid != qint64(::getpid()) && ::kill(pid_t(pid), SIGKILL) == 0;
+        Report(QStringLiteral("action"), QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("type"), type},
+                                                                                       {QStringLiteral("window"), window},
+                                                                                       {QStringLiteral("result"), ok ? QStringLiteral("ok") : QStringLiteral("failed")}})
+                                                                 .toJson(QJsonDocument::Compact)));
+        return;
+    }
+    // Window rules: KWin's rules page for this window, started the way KWin's
+    // own window menu starts it (RuleBook::edit).
+    if (type == QLatin1String("window.rules")) {
+        const QString kcmshell = QStandardPaths::findExecutable(QStringLiteral("kcmshell6"));
+        const bool ok = !kcmshell.isEmpty()
+            && QProcess::startDetached(kcmshell, {QStringLiteral("kcm_kwinrules"), QStringLiteral("--args"), QStringLiteral("uuid=%1").arg(window)});
+        Report(QStringLiteral("action"), QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("type"), type},
+                                                                                       {QStringLiteral("window"), window},
+                                                                                       {QStringLiteral("result"), ok ? QStringLiteral("ok") : QStringLiteral("no-kcmshell")}})
+                                                                 .toJson(QJsonDocument::Compact)));
         return;
     }
     m_actions.append(action);

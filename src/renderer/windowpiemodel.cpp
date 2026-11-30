@@ -45,6 +45,11 @@ QString WindowPie::document(const QVariantMap &state) const
     flag("canClose", w.canClose);
     flag("canMinimize", w.canMinimize);
     flag("canOpenNewWindow", w.canOpenNewWindow);
+    flag("fullscreen", w.fullscreen);
+    flag("canFullscreen", w.canFullscreen);
+    flag("noBorder", w.noBorder);
+    flag("canNoBorder", w.canNoBorder);
+    flag("keepBelow", w.keepBelow);
     flag("onAllDesktops", w.onAllDesktops);
     flag("canChangeDesktop", w.canChangeDesktop);
     flag("canCreateDesktop", w.canCreateDesktop);
