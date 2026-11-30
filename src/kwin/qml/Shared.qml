@@ -75,6 +75,47 @@ QtObject {
 
     // `rank` (optional): window id -> recency, when the caller knows the true
     // focus order (the deck has it from KWin's TabBox).
+    // What the window pie needs to know about a KWin window (tick-tock-
+    // context-pies' WindowState; WindowPie.document() in org.ticktock.windows).
+    function pieState(w) {
+        var id = Actions.idOf(w);
+        var desktops = [];
+        var ds = KWin.Workspace.desktops;
+        for (var i = 0; i < ds.length; ++i) {
+            desktops.push({ id: ds[i].id, name: ds[i].name });
+        }
+        var others = [];
+        var ss = KWin.Workspace.screens;
+        for (var j = 0; j < ss.length; ++j) {
+            if (ss[j] !== w.output) {
+                others.push(ss[j].name);
+            }
+        }
+        return {
+            window: id,
+            title: w.caption,
+            app: appName(w),
+            appId: appId(w),
+            maximized: Actions.isMaximized(w),
+            canMaximize: w.maximizable,
+            keepOnTop: w.keepAbove,
+            canKeepOnTop: true,
+            canTile: w.resizeable && w.moveable,
+            canClose: w.closeable,
+            canMinimize: w.minimizable,
+            // The host starts the app again (org.ticktock.Windows).
+            canOpenNewWindow: appId(w) !== "",
+            onAllDesktops: w.onAllDesktops,
+            canChangeDesktop: true,
+            desktops: desktops,
+            currentDesktop: w.desktops.length > 0 ? w.desktops[0].id : "",
+            canCreateDesktop: true,
+            otherScreens: others,
+            grouped: customGroups[id] !== undefined,
+            canGroup: true
+        };
+    }
+
     function groups(windows, mode, rank) {
         return Grouping.group(windows.map(function (w) { return describe(w, rank); }), mode || groupMode);
     }

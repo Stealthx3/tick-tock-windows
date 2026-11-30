@@ -28,10 +28,8 @@ KWin.SceneEffect {
         speed: effect.speed
         onDone: effect.close()
         onWindowPieRequested: (window, position) => effect.windowPie(window, position, KWin.SceneView.screen)
-        onGroupsChanged: reporter.send("overview-view", {
-            screen: KWin.SceneView.screen ? KWin.SceneView.screen.name : "",
-            groups: groups.length, spread: spreadKey, mode: TT.Shared.groupMode
-        })
+        onPieEvent: (event, data) => reporter.send(event, data)
+        onNewWindowRequested: action => effect.runInHost(action)
     }
 
     function open(way) {
@@ -60,8 +58,9 @@ KWin.SceneEffect {
         reporter.send("overview-closed", { source: source });
     }
 
-    // PLACEHOLDER (status.md, "The window pie in the overview"): the pie
-    // cannot yet open inside the overview; the request is reported.
+    // The window pie opens inside the overview (WindowPieLayer); this is the
+    // fallback when Tick-Tock's QML modules are missing: the request is
+    // reported (PLACEHOLDER).
     function windowPie(window, position, screen) {
         reporter.send("window-pie-requested", {
             window: String(window.internalId),
@@ -72,6 +71,20 @@ KWin.SceneEffect {
     }
 
     TT.Reporter { id: reporter }
+
+    // One-way: actions KWin cannot run itself (New window starts the app
+    // again), for org.ticktock.Windows. The reply is not waited for.
+    KWin.DBusCall {
+        id: hostAction
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "RunAction"
+    }
+    function runInHost(action) {
+        hostAction.arguments = [JSON.stringify(action)];
+        hostAction.call();
+    }
 
     KWin.DBusCall {
         id: takeSource

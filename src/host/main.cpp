@@ -9,10 +9,19 @@
 #include <QDBusConnection>
 #include <QGuiApplication>
 
+#include <KSycoca>
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("tick-tock-windows"));
+    // A service with no windows: a finished KJob (New window's launcher)
+    // releases Qt's quit lock and would otherwise end the program.
+    QCoreApplication::setQuitLockEnabled(false);
+
+    // New window looks apps up in KService; bring its cache up to date now,
+    // not in the middle of a D-Bus call (a rebuild takes seconds).
+    KSycoca::self()->ensureCacheValid();
 
     WindowsService service;
     auto bus = QDBusConnection::sessionBus();

@@ -15,5 +15,5 @@ install(FILES ticktock_windows_host.h DESTINATION "${KDE_INSTALL_INCLUDEDIR}/Tic
 
 # tick-tock-windows: org.ticktock.Windows on the session bus (docs/dbus-api.md).
 add_executable(tick-tock-windows main.cpp windowsservice.cpp windowsservice.h)
-target_link_libraries(tick-tock-windows PRIVATE Qt6::Gui Qt6::DBus)
+target_link_libraries(tick-tock-windows PRIVATE Qt6::Gui Qt6::DBus KF6::KIOGui KF6::Service)
 install(TARGETS tick-tock-windows ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

@@ -14,7 +14,7 @@ How it works: the overview is the QML scene effect `ticktock-overview`, inside K
 
 | Property | Type | Meaning |
 |---|---|---|
-| `OverviewOpen` | b | The overview is open. For The Timepiece's button, lit while the overview is open (case study p. 54). PLACEHOLDER: polled; a change signal follows when The Timepiece asks for one. |
+| `OverviewOpen` | b | The overview is open. For The Timepiece's button, lit while the overview is open (case study p. 54). Every change emits `org.freedesktop.DBus.Properties.PropertiesChanged` on `/Windows` for interface `org.ticktock.Windows`, carrying `OverviewOpen` and `OverviewSource`, so there is no need to poll. |
 | `OverviewSource` | s | The way in of the last opening. |
 
 ## Window actions
