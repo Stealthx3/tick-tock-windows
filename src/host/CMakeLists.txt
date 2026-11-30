@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 # Host layer: Plasma-facing code, versioned with Plasma (KDE foundations p. 10).
-# Milestone M0 placeholder that only proves the Plasma dependency resolves.
 add_library(tick_tock_windows_host STATIC hostinfo.cpp)
 add_library(TickTock::WindowsHost ALIAS tick_tock_windows_host)
 set_target_properties(tick_tock_windows_host PROPERTIES EXPORT_NAME WindowsHost POSITION_INDEPENDENT_CODE ON)
@@ -13,3 +12,8 @@ target_include_directories(tick_tock_windows_host PUBLIC
 target_link_libraries(tick_tock_windows_host PUBLIC TickTock::WindowsCore PRIVATE PW::LibTaskManager)
 install(TARGETS tick_tock_windows_host EXPORT TickTockWindowsTargets ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES ticktock_windows_host.h DESTINATION "${KDE_INSTALL_INCLUDEDIR}/TickTock/Windows")
+
+# tick-tock-windows: org.ticktock.Windows on the session bus (docs/dbus-api.md).
+add_executable(tick-tock-windows main.cpp windowsservice.cpp windowsservice.h)
+target_link_libraries(tick-tock-windows PRIVATE Qt6::Gui Qt6::DBus)
+install(TARGETS tick-tock-windows ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

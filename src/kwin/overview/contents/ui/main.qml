@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Tick-Tock's window overview, a QML scene effect (no compiled KWin plugin).
+// Every way in opens this one overview (artbook rule 5.15):
+// - the shortcut "Tick-Tock Window Overview", which org.ticktock.Windows'
+//   ShowOverview invokes for The Timepiece's button and the home pie's
+//   Windows slice (docs/dbus-api.md);
+// - a four-finger swipe up on a touchpad (KWin's own Overview gesture, which
+//   the session reassigns by leaving KWin's Overview effect off);
+// - Alt+Tab, through the deck (the ticktock-deck window switcher), which
+//   draws the same groups with the same components.
+import QtQuick
+import org.kde.kwin as KWin
+import org.ticktock.windows.kwin as TT
+
+KWin.SceneEffect {
+    id: effect
+
+    property string source: ""
+    // KWin's own Overview runs every timing at the configured animation
+    // speed; PLACEHOLDER 1 until the shell's speed setting reaches effects.
+    property real speed: 1
+
+    delegate: TT.OverviewView {
+        effect: KWin.SceneView.effect
+        screen: KWin.SceneView.screen
+        speed: effect.speed
+        onDone: effect.close()
+        onWindowPieRequested: (window, position) => effect.windowPie(window, position, KWin.SceneView.screen)
+        onGroupsChanged: reporter.send("overview-view", {
+            screen: KWin.SceneView.screen ? KWin.SceneView.screen.name : "",
+            groups: groups.length, spread: spreadKey, mode: TT.Shared.groupMode
+        })
+    }
+
+    function open(way) {
+        if (visible) {
+            return;
+        }
+        source = way;
+        visible = true;
+        reporter.send("overview-opened", {
+            source: way,
+            mode: TT.Shared.groupMode,
+            windows: TT.Shared.shownWindows(null, KWin.Workspace.currentDesktop).length,
+            groups: TT.Shared.groups(TT.Shared.shownWindows(null, KWin.Workspace.currentDesktop)).map(function (g) {
+                return { kind: g.kind, name: g.name, windows: g.windows };
+            }),
+            taskManager: taskProbe.status === Loader.Ready ? { loaded: true, count: taskProbe.item.count }
+                                                          : { loaded: false, status: taskProbe.status }
+        });
+    }
+
+    function close() {
+        if (!visible) {
+            return;
+        }
+        visible = false;
+        reporter.send("overview-closed", { source: source });
+    }
+
+    // PLACEHOLDER (status.md, "The window pie in the overview"): the pie
+    // cannot yet open inside the overview; the request is reported.
+    function windowPie(window, position, screen) {
+        reporter.send("window-pie-requested", {
+            window: String(window.internalId),
+            x: Math.round(position.x + (screen ? screen.geometry.x : 0)),
+            y: Math.round(position.y + (screen ? screen.geometry.y : 0)),
+            from: "overview"
+        });
+    }
+
+    TT.Reporter { id: reporter }
+
+    KWin.DBusCall {
+        id: takeSource
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "TakeOverviewSource"
+        onFinished: returnValue => effect.open(returnValue.length > 0 && returnValue[0] !== "" ? returnValue[0] : "shortcut")
+        onFailed: effect.open("shortcut")
+    }
+
+    KWin.ShortcutHandler {
+        name: "Tick-Tock Window Overview"
+        text: "Tick-Tock: window overview"
+        // PLACEHOLDER: no document gives the overview a key of its own
+        // besides Alt+Tab; users can bind one in System Settings.
+        sequence: ""
+        onActivated: effect.visible ? effect.close() : takeSource.call()
+    }
+
+    KWin.SwipeGestureHandler {
+        direction: KWin.SwipeGestureHandler.Direction.Up
+        fingerCount: 4
+        onActivated: effect.open("gesture")
+    }
+
+    // Check first: whether libtaskmanager's models work inside KWin.
+    Loader {
+        id: taskProbe
+        source: "TaskManagerProbe.qml"
+    }
+}

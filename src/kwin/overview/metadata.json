@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Tick-Tock contributors"
+            }
+        ],
+        "Category": "Window Management",
+        "Description": "Tick-Tock's window overview: every window, gathered into groups",
+        "EnabledByDefault": false,
+        "Id": "ticktock-overview",
+        "License": "GPL-2.0-or-later",
+        "Name": "Tick-Tock window overview"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "declarativescript"
+}

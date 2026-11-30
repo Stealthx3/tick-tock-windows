@@ -51,7 +51,9 @@ endif()
 # Off in the Plasma-free CI job, which proves core and renderer need no Plasma.
 if(TICKTOCK_BUILD_HOST)
     find_package(LibTaskManager REQUIRED)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Gui DBus)
     add_subdirectory(src/host)
+    add_subdirectory(src/kwin)
 endif()
 
 if(BUILD_TESTING)

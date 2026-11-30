@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Tick-Tock contributors"
+            }
+        ],
+        "Description": "Alt+Tab flips through every window like a deck of cards, over the overview's groups",
+        "Id": "ticktock-deck",
+        "License": "GPL-2.0-or-later",
+        "Name": "Tick-Tock deck"
+    }
+}
