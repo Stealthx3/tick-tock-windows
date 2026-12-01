@@ -4,7 +4,7 @@
 #
 # Lab helper (run inside a container, from this project's folder): builds the
 # Qt-only parts (core and QML modules, no Plasma) of tick-tock-pie-engine,
-# tick-tock-controls, tick-tock-input and tick-tock-context-pies at their
+# tick-tock-controls, tick-tock-input, tick-tock-themes and tick-tock-context-pies at their
 # GitHub main and installs them into build-lab/deps/<image>/prefix, for a
 # standalone build of this project:
 #   cmake ... -DCMAKE_PREFIX_PATH=$PWD/build-lab/deps/<image>/prefix \
@@ -17,7 +17,7 @@ image="$1"
 deps="${TICKTOCK_DEPS_DIR:-$PWD/build-lab/deps}" # the Dell lab: build-dell/deps
 prefix="$deps/$image/prefix"
 mkdir -p "$deps/src"
-for repo in tick-tock-pie-engine tick-tock-controls tick-tock-input tick-tock-context-pies; do
+for repo in tick-tock-pie-engine tick-tock-controls tick-tock-input tick-tock-themes tick-tock-context-pies; do
     if [ -d "$deps/src/$repo/.git" ]; then
         git -C "$deps/src/$repo" pull -q --ff-only 2>/dev/null || echo "$repo: kept the existing checkout"
     else

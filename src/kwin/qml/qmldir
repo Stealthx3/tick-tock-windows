@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 module org.ticktock.windows.kwin
 singleton Shared 0.1 Shared.qml
+singleton Look 0.1 Look.qml
 Reporter 0.1 Reporter.qml
 GroupStack 0.1 GroupStack.qml
 OverviewView 0.1 OverviewView.qml

@@ -136,6 +136,14 @@ Until then the overview and the deck **report** the request (`window-pie-request
 - **The harness on the Dell:** it forced Mesa's software GL (`LIBGL_ALWAYS_SOFTWARE=1`) even with Qt Quick's default renderer, so the "GPU" row of the exit check was llvmpipe. `TICKTOCK_TEST_SOFTWARE_GL=0` now renders on the GPU; all cases pass on the Dell both ways. `fallback` skips where the shell is installed (context pies' modules are then in Qt's own QML folder, so the pie cannot be missing).
 - **For the Dell:** the deck fix reaches the session with the next pin round and reinstall; the title bar's pie needs the context pies fix pinned too.
 
+## Colors from the active theme (themes audit, 2026-11-30)
+
+The overview and the deck drew a hard-coded amber, white and black. They now take their colors from tick-tock-themes' active theme (`ActiveTheme`, through `ThemePalette`), so they follow the theme and its source (Tick-Tock or Plasma) live, like the window pie already did.
+
+- `Look` (a singleton in `src/kwin/qml`) creates the theme's `ThemePalette` at run time. Without `org.ticktock.themes`, KWin still loads the overview and the deck, in Ember's colors (the guardrail of the maintainer's decision: a fallback when a module is missing).
+- **PLACEHOLDER mapping** (no document gives the overview's tokens): the attention amber is the theme's `accent`; text is `label`; the dim behind the overview and the deck, and the rename plate, are `surface`; the filter plate and the empty slot are `label` at low opacity.
+- **Tests:** e2e case `theme` checks Ember's accent, switches `ActiveTheme.source` to a version 3 theme with a blue accent, sees the overview follow, and switches back. `fallback` checks Ember's colors without the themes module. `tests/e2e/lab-deps.sh` now builds tick-tock-themes. Passes on Arch 6.8.3, Ubuntu 6.6.7 and the Dell 6.7.5.
+
 ## In tick-tock-shell's session (task 5, and the overview)
 
 kwinrc lines for the shell package, in tick-tock-shell#23 (with an autostart entry for `tick-tock-windows`):

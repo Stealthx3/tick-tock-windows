@@ -49,6 +49,15 @@ Item {
                 });
                 continue;
             }
+            if (a.type === "probe.theme") {
+                // For tests: the theme's colors here; "source" switches the
+                // "ticktock" source's theme first.
+                if (a.source !== undefined) {
+                    TT.Look.setSource(a.source);
+                }
+                reporter.send("theme", { tag: a.tag || "", themed: TT.Look.themed, accent: String(TT.Look.accent) });
+                continue;
+            }
             var forHost = TT.Actions.forHost(KWin.Workspace, a);
             if (forHost) {
                 // Force close came through the host without the process id;

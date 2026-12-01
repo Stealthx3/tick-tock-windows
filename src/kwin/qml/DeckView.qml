@@ -24,7 +24,7 @@ FocusScope {
     property int currentIndex: -1
     property real speed: 1
 
-    readonly property color amber: "#FFB23F"
+    readonly property color amber: Look.accent // the active theme's accent
     property var order: []      // window ids, most recent first
     property var windows: []    // KWin windows in that order
     property var groups: []
@@ -92,7 +92,7 @@ FocusScope {
 
     Rectangle {
         anchors.fill: parent
-        color: "black"
+        color: Look.surface
         opacity: 0.55 // PLACEHOLDER: the overview's dim
     }
 
