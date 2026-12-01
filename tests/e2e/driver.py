@@ -201,20 +201,22 @@ def case_check():
     check("restore-tile-set", not ws["Alpha one"]["minimized"] and not ws["Beta one"]["minimized"]
           and ws["Alpha one"]["active"], json.dumps({t: [w["minimized"], w["active"]] for t, w in ws.items()}))
 
-    # The Alt+Tab deck: the TabBox package loads, and Space reaches its QML
-    # (the window pie opens, or without Tick-Tock's QML modules the request is
-    # reported). One fake-input run per chord: KWin lets go of a fake device's
+    # Alt+Tab: the TabBox package loads and opens the overview, and Space
+    # reaches it (the window pie opens in the overview, or without Tick-Tock's
+    # QML modules the request is reported). One fake-input run per chord: KWin lets go of a fake device's
     # held keys when its client disconnects.
     m = mark()
     fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 600,
          "key", KEY["space"], "sleep", 300, "keyup", KEY["alt"], "sleep", 400)
     check("deck-opens", report_after("deck-opened", m) is not None)
-    d = report_after("window-pie-opened", m, secs=1) or report_after("window-pie-requested", m, lambda d: d.get("from") == "deck", secs=1)
+    check("alttab-opens-the-overview", report_after("overview-opened", m, lambda d: d.get("source") == "alttab") is not None)
+    d = report_after("window-pie-opened", m, secs=1) or report_after("window-pie-requested", m, lambda d: d.get("from") == "overview", secs=1)
     check("deck-gets-keys", d is not None, json.dumps(d)[:200])
-    # After Alt is let go the pie stays for the pointer; a right-click closes it
-    # at the top level (rule 1.12), and the deck with it.
+    # After Alt is let go the pie stays; a right-click closes it at the top
+    # level (rule 1.12), and the overview with it.
     fake("move", 40, 40, "sleep", 100, "click", "right", "sleep", 400)
     check("deck-closes", report_after("deck-closed", m) is not None)
+    check("overview-closes-with-the-pie", report_after("overview-closed", m) is not None)
 
 KEY_MENU = 127  # evdev KEY_COMPOSE: Qt's Key_Menu
 SLICES = ["maximize", "keep-on-top", "tile-right", "move-to", "close", "minimize", "tile-left", "new-window"]
@@ -355,7 +357,8 @@ def active_title():
 
 
 def case_deck():
-    """Alt+Tab flips one card at a time and switches windows (rules 5.16, 5.17)."""
+    """Alt+Tab opens the overview and flips one card at a time inside it, and
+    switches windows (rules 5.15 to 5.17)."""
     ids = setup()
     if not ids:
         return
@@ -364,18 +367,17 @@ def case_deck():
         time.sleep(0.4)
     check("start", active_title() == "Alpha one", active_title())
     m = mark()
-    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 500)
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 1500)
     shot("deck")
+    view = report_after("overview-view", m, lambda d: d.get("flipping") and len(d.get("cells", [])) > 0)
     fake("keyup", KEY["alt"], "sleep", 500)
     check("one-tab-switches-to-the-previous", active_title() == "Alpha two", active_title())
-    dw = report_after("deck-window", m)
-    check("deck-covers-the-screen", dw is not None and dw["window"] == dw["screen"] and dw["screen"][2] > 0, json.dumps(dw))
-    dc = report_after("deck-cells", m)
-    sw, sh = (dw["screen"][2], dw["screen"][3]) if dw else (0, 0)
-    laid = dc is not None and len(dc["cells"]) == 2 and all(
-        r[2] >= 100 and r[3] >= 100 and r[0] >= 0 and r[1] >= 0 and r[0] + r[2] <= sw and r[1] + r[3] <= sh
-        for r in (c["rect"] for c in dc["cells"]))
-    check("deck-groups-are-laid-out", laid, json.dumps(dc))
+    opened = report_after("overview-opened", m)
+    check("alttab-opens-the-overview", opened is not None and opened.get("source") == "alttab", json.dumps(opened)[:200])
+    check("the-card-flips-inside-it", view is not None and view.get("raised") == ids["Alpha two"]
+          and len(view["cells"]) == 2 and all(c["rect"][2] >= 100 and c["rect"][3] >= 100 for c in view["cells"]),
+          json.dumps(view)[:400] if view else "")
+    check("the-overview-closes-on-release", report_after("overview-closed", m) is not None)
     m = mark()
     fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 300, "key", KEY["tab"], "sleep", 500,
          "keyup", KEY["alt"], "sleep", 500)
@@ -391,7 +393,7 @@ def case_deck():
     if pie:
         target = pie["window"]
         m2 = choose(pie, "minimize")
-        a = report_after("action", m2, lambda d: d.get("type") == "window.minimize" and d.get("from") == "deck")
+        a = report_after("action", m2, lambda d: d.get("type") == "window.minimize" and d.get("from") == "overview")
         check("deck-pie-acts", a is not None and a.get("result") == "ok", json.dumps(a))
         w = [x for x in probe("after-deck-pie")["windows"] if x["id"] == target]
         check("deck-pie-minimized", bool(w) and w[0]["minimized"], "")

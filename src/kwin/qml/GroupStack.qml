@@ -26,6 +26,9 @@ Item {
     property bool dimmed: false
     // Speed factor for every timing (the default shell speed is 2x authored).
     property real speed: 1
+    // The card flip's own speed (rule 5.17; CardFlipSpeed); the rest of the
+    // stack's motion runs at `speed`.
+    property real flipSpeed: speed
     // Custom mode: a dragged window is aimed at this group (plate wov-group:
     // "outlines it in amber and names the drop").
     property bool dropTarget: false
@@ -117,17 +120,17 @@ Item {
             // 60 ms to drop, overlapping by 40 ms (authored; the maintainer's
             // decision of 2026-12-01 to build it). The drop starts at once and
             // the rise 20 ms later, so the previous card drops first.
-            readonly property real riseDelay: raised ? 20 * stack.speed : 0
+            readonly property real riseDelay: raised ? 20 * stack.flipSpeed : 0
             Behavior on y {
                 SequentialAnimation {
                     PauseAnimation { duration: card.riseDelay }
-                    NumberAnimation { duration: 60 * stack.speed; easing.type: Easing.OutCubic }
+                    NumberAnimation { duration: 60 * stack.flipSpeed; easing.type: Easing.OutCubic }
                 }
             }
             Behavior on rotation {
                 SequentialAnimation {
                     PauseAnimation { duration: card.riseDelay }
-                    NumberAnimation { duration: 60 * stack.speed }
+                    NumberAnimation { duration: 60 * stack.flipSpeed }
                 }
             }
 

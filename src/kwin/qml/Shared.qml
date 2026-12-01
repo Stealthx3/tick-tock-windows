@@ -153,6 +153,25 @@ QtObject {
         }
     }
 
+    // Alt+Tab inside the overview (rules 5.15 to 5.17): the TabBox package
+    // (src/kwin/deck) sets these while KWin's TabBox is up; the overview
+    // effect opens on them and raises the selected window's card.
+    property bool flipping: false
+    property var flipOrder: []       // window ids, KWin's Alt+Tab order
+    property string flipSelected: ""
+    readonly property var flipRank: {
+        var r = {};
+        for (var i = 0; i < flipOrder.length; ++i) {
+            r[flipOrder[i]] = flipOrder.length - i;
+        }
+        return r;
+    }
+    // A window pie opened from the flip keeps the overview open after it.
+    property bool flipPieOpen: false
+    signal flipPie(string id)                    // Space
+    signal flipClick(point position, int button) // global position
+    signal flipChoose(string id)                 // the overview ends the flip on it
+
     function describe(w, rank) {
         var root = Actions.rootTileOf(w);
         return {
