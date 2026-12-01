@@ -180,6 +180,8 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 ## Linux machine checklist (not visible in the headless lab)
 
+- Two screens are now covered headless (e2e case `screens`, two virtual outputs): an overview per screen with only its windows, `window.to-screen`, the pie's Other screen, the deck. Still for a real machine: screens of different sizes and scales, and which screen the deck opens on.
+
 - The overview, the deck and the pie as drawn: thumbnails, stacks, the amber raised card, the pie over the overview.
 - The four-finger swipe up on a touchpad.
 - On Plasma 6.6: a mouse plugged in while the overview or the deck's pie is open (see "The pointer bug on 6.6.7").
