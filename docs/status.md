@@ -1,6 +1,6 @@
 # Status
 
-## Milestone M5 (windows): every task built, with the 2026-12-01 decisions (sign-off is the integration session's)
+## Milestone M5 (windows): done, signed off by the maintainer (2026-12-01)
 
 Brief: Prompt 10 of `tick-tock-shell/docs/handoff/starting-prompts.md`.
 
@@ -154,7 +154,7 @@ Until then the overview and the deck **report** the request (`window-pie-request
 The overview and the deck drew a hard-coded amber, white and black. They now take their colors from tick-tock-themes' active theme (`ActiveTheme`, through `ThemePalette`), so they follow the theme and its source (Tick-Tock or Plasma) live, like the window pie already did.
 
 - `Look` (a singleton in `src/kwin/qml`) creates the theme's `ThemePalette` at run time. Without `org.ticktock.themes`, KWin still loads the overview and the deck, in Ember's colors (the guardrail of the maintainer's decision: a fallback when a module is missing).
-- **PLACEHOLDER mapping** (no document gives the overview's tokens): the attention amber is the theme's `accent`; text is `label`; the dim behind the overview and the deck, and the rename plate, are `surface`; the filter plate and the empty slot are `label` at low opacity.
+- **Mapping** (the maintainer's decision, 2026-12-01, until the artbook names the overview's tokens): the attention amber is the theme's `accent`; text is `label`; the dim behind the overview and the deck, and the rename plate, are `surface`; the filter plate and the empty slot are `label` at low opacity.
 - **Tests:** e2e case `theme` checks Ember's accent, switches `ActiveTheme.source` to a version 3 theme with a blue accent, sees the overview follow, and switches back. `fallback` checks Ember's colors without the themes module. `tests/e2e/lab-deps.sh` now builds tick-tock-themes. Passes on Arch 6.8.3, Ubuntu 6.6.7 and the Dell 6.7.5.
 
 ## The window pie's remembered zoom (pie engine #10, 2026-12-01)
@@ -193,7 +193,7 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 ## Next
 
-- Nothing planned that needs no decision: M5's tasks and the 2026-12-01 decisions are on main (tick-tock-shell pins `0e060da`, round 7). Open, for a decision: the window pie outside the overview, if this project takes `org.ticktock.WindowPie` over from context pies (Interface needs); and the placeholders under Open points.
+- Standing by. M5 is signed off (2026-12-01), and its tasks and decisions are on main; `docs/decisions.md` lists the decisions. The four open defaults were accepted: the window pie stays in context pies, Group with… joins the next group picked, tile sets are named "App + App", and the overview's colours are the theme's accent, label and surface.
 
 ## Windows that come and go while the overview is open
 
@@ -220,7 +220,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
   - a name is edited on a plate under the mode switch, and a double-click on a custom group's name edits it;
   - the dragged window is the group's front window;
   - the drop's slide-in: built (260 ms, see Overview motion below).
-- **Group with…** switches the overview to Custom mode; the next group picked is the one joined (PLACEHOLDER: no document says how the group is picked).
+- **Group with…** switches the overview to Custom mode; the next group picked is the one joined (the maintainer's decision, 2026-12-01).
 - **Group with… and Ungroup from the title bar's pie:** built. The KWin script runs both from `RunAction`: Group with… switches to Custom mode, marks the window as waiting (`Shared.pendingGroupWith`, now shared by every screen's overview) and opens the overview (`ShowOverview("group-with")`), where the next group picked is joined, as from the overview's own pie; Esc drops the wait, and closing the overview too. Ungroup takes the window out of its custom group. e2e case `groupwith` (and `titlebar` for Group with…).
 - **Ungroup in the title bar's pie:** `org.ticktock.Windows.Grouped(s window) → b` (decided by the integration session, 2026-11-30). The KWin side mirrors the custom groups to the host (`SetCustomGroups`) on every change and on every doorbell; the host rings the doorbell once when it starts. Context pies' host reads `Grouped` before it builds the pie. e2e case `groupwith`.
 - **Alt+Tab quick tap and Shift+Tab** (case study p. 54; plan section 10): KWin's own TabBox behaviour, kept (the maintainer's decision 26, 2026-12-01).
@@ -232,7 +232,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
   - By app also keeps a tile set together as its own group, as plate wov-tray draws ("here by app, with the Research tile set kept together").
   - Tile sets mode groups only the tile sets; every other window is on its own.
   - Custom mode leaves windows nobody grouped on their own.
-- A tile set's name: named by its apps, most recent first, each once (the maintainer's decision, 2026-12-01), for example "Notes + Files". PLACEHOLDER separator " + ".
+- A tile set's name: named by its apps, most recent first, each once, joined with " + ", for example "Notes + Files" (the maintainer's decisions, 2026-12-01).
 - App names: done. Group labels are the desktop entry's `Name`, which the host looks up (`AppNames`, asynchronous; KWin scripting has none). Until it answers, or for a window with no desktop entry, the desktop file id's last part stands in. e2e case `appnames`.
 - **Meta+Tab** opens the overview: the default key of "Tick-Tock Window Overview" (decision 29/30, 2026-12-01; agreed with tick-tock-input, whose matrix documents it). Two other bindings hold Meta+Tab first and must let go of it (see Interface needs). e2e case `ways`.
 - **Overview motion:** built as the motion studies write it (the maintainer's decision, 2026-12-01; to be tuned on the Dell). Every stack moves from where its windows were to its new place: 260 ms when windows regroup, 320 ms when a group spreads or closes again (the other groups shrinking into the row below), 380 ms when Ungrouped deals the stacks out into single cards. The names fade in over 160 ms once a stack settles, and the mode switch and names over 160 ms when the overview opens. `OverviewView.qml` (`regroupMs`, `spreadMs`, `dealMs`, `nameFadeMs`) and `GroupStack.qml` (`moveFrom`).
@@ -256,7 +256,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 - **From tick-tock-shell:** the kwinrc lines above in the shell package; `tick-tock-windows` started with the session.
 - **From tick-tock-timepiece and tick-tock-home-search:** call `ShowOverview` (routed by the integration session).
 - **Version pins (tick-tock-shell):** round 7 pins every component at main (this project at `0e060da`). The e2e test needs tick-tock-input's matrix (`TICKTOCK_INPUT_MATRIX`, or the prefix that `tests/e2e/lab-deps.sh` installs).
-- **From tick-tock-context-pies:** the title bar hook (`ticktock-titlebar`, from the context pies thread) reports the title bar's context trigger to `org.ticktock.WindowPie /WindowPie ContextTrigger(window, input, x, y, state)`. Context pies owns that name for now and opens the window pie; this project may take it over later. The interface will be in context pies' `docs/window-pie.md`. The window pie's actions here are planned against it (`RunAction` runs them in KWin), and this project builds no hook of its own.
+- **From tick-tock-context-pies:** the title bar hook (`ticktock-titlebar`, from the context pies thread) reports the title bar's context trigger to `org.ticktock.WindowPie /WindowPie ContextTrigger(window, input, x, y, state)`. Context pies owns that name and opens the window pie; it stays there (the maintainer's decision, 2026-12-01). The interface will be in context pies' `docs/window-pie.md`. The window pie's actions here are planned against it (`RunAction` runs them in KWin), and this project builds no hook of its own.
 
 ## Milestone M0 (Groundwork): done
 
