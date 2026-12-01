@@ -1,6 +1,6 @@
 # Status
 
-## Milestone M5 (windows): in progress
+## Milestone M5 (windows): every task built, with the 2026-12-01 decisions (sign-off is the integration session's)
 
 Brief: Prompt 10 of `tick-tock-shell/docs/handoff/starting-prompts.md`.
 
@@ -193,7 +193,7 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 ## Next
 
-- The window pie outside the overview, if this project takes `org.ticktock.WindowPie` over from context pies (Interface needs).
+- Nothing planned that needs no decision: M5's tasks and the 2026-12-01 decisions are on main (tick-tock-shell pins `0e060da`, round 7). Open, for a decision: the window pie outside the overview, if this project takes `org.ticktock.WindowPie` over from context pies (Interface needs); and the placeholders under Open points.
 
 ## Windows that come and go while the overview is open
 
@@ -201,18 +201,18 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 
 ## Linux machine checklist (not visible in the headless lab)
 
-- Two screens are now covered headless (e2e case `screens`, two virtual outputs): an overview per screen with only its windows, `window.to-screen`, the pie's Other screen, the deck. Still for a real machine: screens of different sizes and scales, and which screen the deck opens on.
+- Two screens are now covered headless (e2e case `screens`, two virtual outputs): an overview per screen with only its windows, `window.to-screen`, the pie's Other screen, the deck. Still for a real machine: screens of different sizes and scales, and which screen the overview takes Alt+Tab's keys on (the TabBox's screen).
 
-- The overview, the deck and the pie as drawn: thumbnails, stacks, the amber raised card, the pie over the overview.
+- The overview, Alt+Tab's flips inside it and the pie as drawn: thumbnails, stacks, the amber raised card, the pie over the overview, and the motion (to be tuned by the maintainer).
 - The four-finger swipe up on a touchpad.
-- On Plasma 6.6: a mouse plugged in while the overview or the deck's pie is open (see "The pointer bug on 6.6.7").
-- The deck with Qt Quick's default (GPU) renderer: done on the Dell (6.7.5), with GPU GL since `TICKTOCK_TEST_SOFTWARE_GL=0`.
-- The deck and the title bar's pie in the real session, once the fixes are pinned and installed on the Dell.
+- On Plasma 6.6: a mouse plugged in while the overview's pie is open (see "The pointer bug on 6.6.7").
+- Alt+Tab's switcher window with Qt Quick's default (GPU) renderer: done on the Dell (6.7.5) for the old deck. In GPU-less containers every switcher window, KWin's own included, makes KWin 6.8.3 abort without `QT_QUICK_BACKEND=software` (checked 2026-12-01 for shell#35's CI).
+- Alt+Tab inside the overview and the title bar's pie in the real session (the maintainer, on the Dell).
 - The first opening of the pie inside KWin: how long loading the modules takes.
 
 ## Open points
 
-- **The deck's pie after Alt is let go:** the pie stays open for the pointer (a right-click closes it, rule 1.12). The keyboard goes to the window KWin activates on release, because the deck's window bypasses the window manager and cannot take the focus back. While Alt is held, every key reaches the pie. Kept as built (the maintainer's decision 25, 2026-12-01).
+- **The Alt+Tab pie after Alt is let go** (decision 25, kept): the pie stays open. Since Alt+Tab runs inside the overview (2026-12-01), Space ends the flip on the raised window, as letting go of Alt would, and the pie stays in the overview with the keyboard and the pointer. A right-click on its hub closes it at the top level (rule 1.12), and the overview with it. This replaces the old deck's limit, where the keyboard went to the activated window.
 - **A child slice pointing back at its parent node** (Force close, straight above the Close category's node): fixed in the pie engine (decision 32; tick-tock-pie-engine#34, main ac3e412). The Back slice was dropped ("remove the back option for now"), and such a slice is offset so that it starts at the back direction: Force close's centre is now at 45°. Tested here: e2e case `pie` pulls straight along its centre line, and the window's process ends.
 - **Custom mode (PLACEHOLDER look and wording, kept until the artbook draws them: decision 31, 2026-12-01):**
   - the empty slot is an outlined "New group" card at the bottom centre;
@@ -255,7 +255,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 
 - **From tick-tock-shell:** the kwinrc lines above in the shell package; `tick-tock-windows` started with the session.
 - **From tick-tock-timepiece and tick-tock-home-search:** call `ShowOverview` (routed by the integration session).
-- **Version pins (tick-tock-shell):** the pie inside the overview needs tick-tock-context-pies at `13359b2` or later (the window pie model and `ContextPie.qml`); the current pin `551344d` predates both. The e2e test needs tick-tock-input's matrix (`TICKTOCK_INPUT_MATRIX`, or the prefix that `tests/e2e/lab-deps.sh` installs).
+- **Version pins (tick-tock-shell):** round 7 pins every component at main (this project at `0e060da`). The e2e test needs tick-tock-input's matrix (`TICKTOCK_INPUT_MATRIX`, or the prefix that `tests/e2e/lab-deps.sh` installs).
 - **From tick-tock-context-pies:** the title bar hook (`ticktock-titlebar`, from the context pies thread) reports the title bar's context trigger to `org.ticktock.WindowPie /WindowPie ContextTrigger(window, input, x, y, state)`. Context pies owns that name for now and opens the window pie; this project may take it over later. The interface will be in context pies' `docs/window-pie.md`. The window pie's actions here are planned against it (`RunAction` runs them in KWin), and this project builds no hook of its own.
 
 ## Milestone M0 (Groundwork): done
