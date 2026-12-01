@@ -51,6 +51,10 @@ public Q_SLOTS:
     QString TakeActions();
     /// Something happened on the KWin side, as an event name and a JSON object.
     void Report(const QString &event, const QString &json);
+    /// The apps' names for the overview's group labels: `idsJson` is a JSON
+    /// array of desktop file ids; the answer a JSON object id -> the desktop
+    /// entry's Name, for the ids that have one.
+    QString AppNames(const QString &idsJson) const;
 
     // For tests only.
     /// Every report as a JSON array of {"event": ..., "data": {...}}.

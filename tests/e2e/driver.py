@@ -659,6 +659,27 @@ def case_groupwith():
     run_action({"type": "window.group-with", "window": "{no-such-window}"})
     a = report_after("action", m, lambda d: d.get("type") == "window.group-with")
     check("unknown-window-refused", a is not None and a.get("result") == "no-window" and not overview_open(), json.dumps(a))
+def case_appnames():
+    """Group labels are the apps' names from their desktop entries, looked up
+    by org.ticktock.Windows (KWin scripting has none)."""
+    ids = setup(desktop_entries=True)
+    if not ids:
+        return
+    raw = dbus("AppNames", "string:" + json.dumps([ALPHA, BETA, "org.ticktock.test.none"]))
+    try:
+        names = json.loads(raw)
+    except ValueError:
+        names = None
+    check("host-looks-names-up", names == {ALPHA: "Alpha", BETA: "Beta"}, raw)
+    m = mark()
+    opened, _ = open_overview("timepiece")
+    view = report_after("overview-view", m, lambda d: {c["name"] for c in d.get("cells", [])} == {"Alpha", "Beta"})
+    check("overview-labels", view is not None, json.dumps(report_after("overview-view", m))[:300])
+    close_overview()
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 600, "keyup", KEY["alt"], "sleep", 300)
+    d = report_after("deck-groups", m, lambda d: len(d.get("groups", [])) > 0)
+    check("deck-labels", d is not None and {g["name"] for g in d["groups"]} == {"Alpha", "Beta"}, json.dumps(d)[:300])
 
 EMBER_ACCENT = "#ffb23f"  # tick-tock-themes' themes/ember
 BLUE_ACCENT = "#3fa9ff"  # a version 3 theme: Ember with a blue accent (theme-format.md)

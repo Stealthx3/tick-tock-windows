@@ -6,6 +6,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -24,6 +25,26 @@ namespace
 // has no key and only tells the script to fetch queued actions.
 const QString OverviewShortcut = QStringLiteral("Tick-Tock Window Overview");
 const QString DoorbellShortcut = QStringLiteral("Tick-Tock Windows: run queued actions");
+}
+
+namespace
+{
+/// The app's desktop entry by its desktop file id.
+KService::Ptr serviceFor(const QString &app)
+{
+    if (app.isEmpty()) {
+        return {};
+    }
+    KService::Ptr service = KService::serviceByDesktopName(app);
+    if (!service) {
+        // KService's cache may not have caught up with a new desktop file.
+        const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, app + QStringLiteral(".desktop"));
+        if (!file.isEmpty()) {
+            service = KService::Ptr(new KService(file));
+        }
+    }
+    return service;
+}
 }
 
 WindowsService::WindowsService(QObject *parent)
@@ -64,14 +85,7 @@ void WindowsService::RunAction(const QString &actionJson)
     // docs/window-pie.md: args.app is the desktop file id).
     if (action.value(QLatin1String("type")).toString() == QLatin1String("window.new-window")) {
         const QString app = action.value(QLatin1String("app")).toString();
-        KService::Ptr service = KService::serviceByDesktopName(app);
-        if (!service) {
-            // KService's cache may not have caught up with a new desktop file.
-            const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, app + QStringLiteral(".desktop"));
-            if (!file.isEmpty()) {
-                service = KService::Ptr(new KService(file));
-            }
-        }
+        KService::Ptr service = serviceFor(app);
         QJsonObject report{{QStringLiteral("type"), QStringLiteral("window.new-window")},
                            {QStringLiteral("window"), action.value(QLatin1String("window"))},
                            {QStringLiteral("app"), app}};
@@ -127,6 +141,23 @@ QString WindowsService::TakeActions()
     const QString out = QString::fromUtf8(QJsonDocument(m_actions).toJson(QJsonDocument::Compact));
     m_actions = QJsonArray();
     return out;
+}
+
+QString WindowsService::AppNames(const QString &idsJson) const
+{
+    QJsonObject names;
+    const QJsonArray ids = QJsonDocument::fromJson(idsJson.toUtf8()).array();
+    for (const QJsonValue &v : ids) {
+        const QString id = v.toString();
+        if (names.contains(id)) {
+            continue;
+        }
+        const KService::Ptr service = serviceFor(id);
+        if (service && !service->name().isEmpty()) {
+            names.insert(id, service->name());
+        }
+    }
+    return QString::fromUtf8(QJsonDocument(names).toJson(QJsonDocument::Compact));
 }
 
 void WindowsService::Report(const QString &event, const QString &json)

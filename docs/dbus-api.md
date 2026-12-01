@@ -27,7 +27,7 @@ How it works: KWin scripts can call out over D-Bus but cannot be called. The pro
 
 ## For the KWin side only
 
-`TakeOverviewSource() → s`, `TakeActions() → s` (a JSON array) and `Report(s event, s json)`. The overview effect, the Alt+Tab deck and the KWin script report what happens: `overview-opened`, `overview-view`, `overview-closed`, `deck-opened`, `deck-flip`, `deck-closed`, `window-pie-requested`, `action`, `windows`, `error`. The signal `Reported(s event, s json)` carries every report.
+`TakeOverviewSource() → s`, `TakeActions() → s` (a JSON array), `Report(s event, s json)`, and `AppNames(s idsJson) → s`: given a JSON array of desktop file ids, a JSON object of id → the desktop entry's `Name` (ids with no entry are left out), for the group labels. The KWin side calls it asynchronously and keeps the answers. The overview effect, the Alt+Tab deck and the KWin script report what happens: `overview-opened`, `overview-view`, `overview-closed`, `deck-opened`, `deck-flip`, `deck-closed`, `window-pie-requested`, `action`, `windows`, `error`. The signal `Reported(s event, s json)` carries every report.
 
 ## For tests only
 

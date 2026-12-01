@@ -70,6 +70,10 @@ FocusScope {
     onModelChanged: refresh()
     Component.onCompleted: refresh()
     Connections {
+        target: Shared
+        function onAppNamesChanged() { deck.refresh(); }
+    }
+    Connections {
         target: deck.model
         function onModelReset() { deck.refresh(); }
         function onRowsInserted() { deck.refresh(); }

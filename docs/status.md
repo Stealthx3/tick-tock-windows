@@ -211,7 +211,7 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
   - Tile sets mode groups only the tile sets; every other window is on its own.
   - Custom mode leaves windows nobody grouped on their own.
 - A tile set's name: plate wov-tray names one "Research", but nothing says where the name comes from. PLACEHOLDER "Tile set".
-- App names: KWin scripting has no app name, so the group label is the desktop file id's last part (PLACEHOLDER) until the overview reads the desktop entry.
+- App names: done. Group labels are the desktop entry's `Name`, which the host looks up (`AppNames`, asynchronous; KWin scripting has none). Until it answers, or for a window with no desktop entry, the desktop file id's last part stands in. e2e case `appnames`.
 - The overview has no key of its own besides Alt+Tab (PLACEHOLDER: none; users can bind "Tick-Tock Window Overview").
 - Speeds: the overview's timings run at the motion studies' authored speed (PLACEHOLDER factor 1) until the shell's speed setting reaches KWin effects.
 - From before: the placeholder names chosen at M0 (`TickTockWindows`, `TickTock::WindowsCore`/`WindowsHost`, `org.ticktock.windows`); the toolchain minimums.
