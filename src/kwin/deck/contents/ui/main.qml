@@ -44,7 +44,15 @@ KWin.TabBoxSwitcher {
         width: tabBox.screenGeometry.width
         height: tabBox.screenGeometry.height
         // Qt Quick delivers keys only to the active window's focus item.
-        onVisibleChanged: if (visible) requestActivate()
+        onVisibleChanged: {
+            if (visible) {
+                requestActivate();
+                reporter.send("deck-window", {
+                    window: [x, y, width, height],
+                    screen: [tabBox.screenGeometry.x, tabBox.screenGeometry.y, tabBox.screenGeometry.width, tabBox.screenGeometry.height]
+                });
+            }
+        }
 
         Loader {
             anchors.fill: parent

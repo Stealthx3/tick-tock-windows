@@ -127,6 +127,15 @@ Until then the overview and the deck **report** the request (`window-pie-request
 - **Fix (tick-tock-shell):** `LayoutName[$i]=ticktock-deck`. KConfig reads lower-priority files first, and an entry marked immutable there cannot be overridden by files read later: `kdedefaults`, and the user's own `kwinrc` too (checked with `kreadconfig6` on the Dell). Only the Tick-Tock session reads that folder, so a plain Plasma session on the same account is untouched, and nothing is written to the user's config.
 - **Tests:** the e2e harness now builds a real session's config stack: a `kdedefaults` folder with Breeze's switcher, ahead of the session's folder. With the marker dropped (`TICKTOCK_TEST_TABBOX_IMMUTABLE=0`), `deck` fails with KWin's same message; with it, all 8 tests pass on the Dell.
 
+## The Dell, live (2026-11-30): the deck drew nothing; the title bar's pie ran nothing (both fixed)
+
+**Found by the maintainer** in the real Tick-Tock session on the Dell (tick-tock-shell `593a18b`, which still pins this project at `840b546`): Alt+Tab showed a grey box in a corner of the Table, and the window pie opened from a title bar did nothing on Maximize.
+
+- **The deck:** the ExpoLayout in `DeckView.qml` had the id `layout`, and each cell's `layout: layout` bound ExpoCell's own `layout` property to itself (null). No cell ever joined the layout, so every group stayed 0×0 in the corner, its labels piled up there, over the deck's dim. The tests checked the deck's logic (flips, switching, keys), never where it drew. **Fix:** the id is `deckLayout` (the overview's are `groupLayout` and `spreadLayout`, and were right). New checks: `deck-covers-the-screen` and `deck-groups-are-laid-out` (each group at least 100×100 px, inside the screen). Seen on the Dell's GPU in a nested KWin, before and after, with the new `TICKTOCK_TEST_SHOTS` screenshots.
+- **The title bar's window pie:** it is context pies' host (`org.ticktock.WindowPie`, opened by its `ticktock-titlebar` hook), not this project's pie inside KWin. Its `run()` handled DBusMenu, QMenu and `file.*` actions and dropped every `window.*` one. **Fix (tick-tock-context-pies):** `window.*` actions go to `org.ticktock.Windows.RunAction` as one JSON object (type, arguments, `checked` for flips), which this project's KWin script runs. New e2e case `titlebar`: opens that host's pie with `ContextTrigger` as the hook does, then chooses every command on a window and checks the window in KWin. All 17 pass on the Dell with the fix (Maximize, Fullscreen, No border, Keep on top, Keep below, the four tiles tried, Minimize, Shortcut…, Window rules…, New window, Close, Force close, All desktops, New desktop); with the installed host, every one fails, as the maintainer saw. It skips without `TICKTOCK_TEST_CONTEXTPIES=<tick-tock-context-pies program>`.
+- **The harness on the Dell:** it forced Mesa's software GL (`LIBGL_ALWAYS_SOFTWARE=1`) even with Qt Quick's default renderer, so the "GPU" row of the exit check was llvmpipe. `TICKTOCK_TEST_SOFTWARE_GL=0` now renders on the GPU; all cases pass on the Dell both ways. `fallback` skips where the shell is installed (context pies' modules are then in Qt's own QML folder, so the pie cannot be missing).
+- **For the Dell:** the deck fix reaches the session with the next pin round and reinstall; the title bar's pie needs the context pies fix pinned too.
+
 ## In tick-tock-shell's session (task 5, and the overview)
 
 kwinrc lines for the shell package, in tick-tock-shell#23 (with an autostart entry for `tick-tock-windows`):
@@ -151,7 +160,7 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 ## Interfaces
 
 - **`org.ticktock.Windows.ShowOverview(s source)`**, for The Timepiece's overview button (`source` "timepiece") and the home pie's Windows slice ("home"). See `docs/dbus-api.md`. The property `OverviewOpen` says whether the overview is open, for the lit button, and emits `PropertiesChanged` when it changes.
-- **`org.ticktock.Windows.RunAction(s json)`** runs a window pie action in KWin, for the title bar hook's pie host.
+- **`org.ticktock.Windows.RunAction(s json)`** runs a window pie action in KWin, for the title bar hook's pie host (tick-tock-context-pies sends every `window.*` choice there once its fix is merged).
 
 ## Next
 
@@ -162,7 +171,8 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 - The overview, the deck and the pie as drawn: thumbnails, stacks, the amber raised card, the pie over the overview.
 - The four-finger swipe up on a touchpad.
 - On Plasma 6.6: a mouse plugged in while the overview or the deck's pie is open (see "The pointer bug on 6.6.7").
-- The deck with Qt Quick's default (GPU) renderer: done on the Dell (6.7.5).
+- The deck with Qt Quick's default (GPU) renderer: done on the Dell (6.7.5), with GPU GL since `TICKTOCK_TEST_SOFTWARE_GL=0`.
+- The deck and the title bar's pie in the real session, once the fixes are pinned and installed on the Dell.
 - The first opening of the pie inside KWin: how long loading the modules takes.
 
 ## Open points
@@ -176,6 +186,7 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
   - the dragged window is the group's front window;
   - the drop's slide-in animations (260 ms in the motion studies) are not drawn yet.
 - **Group with…** switches the overview to Custom mode; the next group picked is the one joined (PLACEHOLDER: no document says how the group is picked).
+- **Group with… and Ungroup from the title bar's pie** reach `RunAction` but are not run there: grouping lives in the overview's state, so they need the overview opened in Custom mode for that window. Not built; the pie inside the overview has both.
 - **Alt+Tab quick tap and Shift+Tab** (case study p. 54; plan section 10): today KWin's own TabBox behaviour.
   - A quick Alt+Tab switches to the previous window, and the deck shows only if Alt is held past KWin's delay.
   - Shift+Tab flips backward, as plate wov-alttab's input line says.

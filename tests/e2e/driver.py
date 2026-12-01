@@ -87,6 +87,10 @@ def probe(tag):
     return d or {"windows": [], "desktops": []}
 
 
+def by_id(tag="w"):
+    return {w["id"]: w for w in probe(tag)["windows"]}
+
+
 def windows_by_title(tag="w"):
     return {w["title"]: w for w in probe(tag)["windows"]}
 
@@ -117,6 +121,17 @@ def start_host():
 def start_window(title, app):
     subprocess.Popen([TESTWIN, title, app, WIN_LOG], stdout=APP_LOG, stderr=APP_LOG)
     return wait(lambda: windows_by_title().get(title), 8)
+
+
+def shot(name):
+    """For people: a screenshot of the nested screen, with TICKTOCK_TEST_SHOTS
+    set to a folder (spectacle, through KWin's ScreenShot2)."""
+    folder = os.environ.get("TICKTOCK_TEST_SHOTS")
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name + ".png")
+        subprocess.run(["spectacle", "-b", "-n", "-f", "-o", path], stdout=APP_LOG, stderr=APP_LOG, timeout=20)
+        info("shot", path, os.path.exists(path))
 
 
 def kwin_shortcut(name):
@@ -343,8 +358,19 @@ def case_deck():
         run_action({"type": "window.activate", "window": ids[t]})
         time.sleep(0.4)
     check("start", active_title() == "Alpha one", active_title())
-    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 500, "keyup", KEY["alt"], "sleep", 500)
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 500)
+    shot("deck")
+    fake("keyup", KEY["alt"], "sleep", 500)
     check("one-tab-switches-to-the-previous", active_title() == "Alpha two", active_title())
+    dw = report_after("deck-window", m)
+    check("deck-covers-the-screen", dw is not None and dw["window"] == dw["screen"] and dw["screen"][2] > 0, json.dumps(dw))
+    dc = report_after("deck-cells", m)
+    sw, sh = (dw["screen"][2], dw["screen"][3]) if dw else (0, 0)
+    laid = dc is not None and len(dc["cells"]) == 2 and all(
+        r[2] >= 100 and r[3] >= 100 and r[0] >= 0 and r[1] >= 0 and r[0] + r[2] <= sw and r[1] + r[3] <= sh
+        for r in (c["rect"] for c in dc["cells"]))
+    check("deck-groups-are-laid-out", laid, json.dumps(dc))
     m = mark()
     fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 300, "key", KEY["tab"], "sleep", 500,
          "keyup", KEY["alt"], "sleep", 500)
@@ -472,8 +498,6 @@ def case_pie():
 
     # The categories' other items (maintainer decision 2026-11-30), each on
     # the window the pie opened on (a group's front window).
-    def by_id(tag):
-        return {w["id"]: w for w in probe(tag)["windows"]}
 
     opened, view = open_overview("timepiece")
     pie = pie_on(view, tiled_left)  # Beta one is closed by now
@@ -678,6 +702,227 @@ def case_input_probe():
         subprocess.run([FAKE] + [str(a) for a in batch], stdout=APP_LOG, stderr=APP_LOG, timeout=30)  # a new device each
     a = report_after("window-pie-opened", m, lambda d: d.get("level", 1) >= 2, secs=2)
     check("second-device", a is not None, "the Maximize category opened" if a else "")
+
+
+# ---- The title bar's window pie: tick-tock-context-pies' host ---------------
+
+CTX = os.environ.get("TT_CONTEXTPIES", "")
+
+
+def ctx(method, *args):
+    return dbus(method, *args, dest="org.ticktock.ContextPies", path="/ContextPies", iface="org.ticktock.ContextPies")
+
+
+def ctx_prop(name):
+    raw = dbus("Get", "string:org.ticktock.ContextPies", "string:" + name, dest="org.ticktock.ContextPies",
+               path="/ContextPies", iface="org.freedesktop.DBus.Properties")
+    return raw.split(None, 1)[1] if raw.startswith("variant") and len(raw.split(None, 1)) > 1 else ""
+
+
+def ctx_open():
+    return ctx_prop("PieOpen").endswith("true")  # "boolean true"
+
+
+def context_trigger(w, x, y):
+    """What the title bar's hook (context pies' ticktock-titlebar) sends when
+    KWin's window menu is asked for: the window's id and state (WindowState)."""
+    state = {"title": ("s", w["title"]), "app": ("s", w["title"].split()[0]), "appId": ("s", w["appId"]),
+             "maximized": ("b", w["maximized"]), "canMaximize": ("b", True), "keepOnTop": ("b", w["keepAbove"]),
+             "keepBelow": ("b", w["keepBelow"]), "canTile": ("b", True), "canClose": ("b", True),
+             "canMinimize": ("b", True), "onAllDesktops": ("b", w["onAllDesktops"]), "fullscreen": ("b", w["fullScreen"]),
+             "canFullscreen": ("b", True), "noBorder": ("b", w.get("noBorder", False)), "canNoBorder": ("b", True)}
+    cmd = ["busctl", "--user", "call", "org.ticktock.WindowPie", "/WindowPie", "org.ticktock.WindowPie",
+           "ContextTrigger", "ssdda{sv}", w["id"], "mouse", str(x), str(y), str(len(state))]
+    for k, (t, v) in state.items():
+        cmd += [k, t, ("true" if v else "false") if t == "b" else v]
+    env = dict(os.environ)
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=10, env=env)
+    if r.returncode != 0:
+        info("busctl", r.stderr.strip())
+    return wait(ctx_open, 8)
+
+
+def ctx_point(label):
+    p = ctx("SlicePoint", "string:" + label)
+    try:
+        x, y = p.split(",")
+        return int(x), int(y)
+    except ValueError:
+        return None
+
+
+def ctx_click(label):
+    p = ctx_point(label)
+    if not p:
+        info("no slice", label, ctx_prop("Slices"))
+        return False
+    fake("move", p[0], p[1], "sleep", 150, "click", "left", "sleep", 500)
+    return True
+
+
+def ctx_pull(label):
+    """A destructive slice is pulled past the rim (rules 2.14, 2.29): press on
+    it and pull outward along its angle."""
+    import math
+    p = ctx_point(label)
+    angles = dict(a.split("@") for a in ctx_prop("SliceAngles").split("|") if "@" in a)
+    labels = ctx_prop("Slices").split("|")
+    ids = ctx_prop("SliceIds").split("|")
+    sid = ids[labels.index(label)] if label in labels else ""
+    if not p or sid not in angles:
+        info("no pull slice", label, ctx_prop("SliceAngles"))
+        return False
+    a = math.radians(float(angles[sid].split()[0]))
+    q = (round(p[0] + 240 * math.sin(a)), round(p[1] - 240 * math.cos(a)))
+    fake("move", p[0], p[1], "sleep", 150, "down", "left", "sleep", 100,
+         "move", (p[0] + q[0]) // 2, (p[1] + q[1]) // 2, "sleep", 100,
+         "move", q[0], q[1], "sleep", 200, "up", "left", "sleep", 500)
+    return True
+
+
+def ctx_choose(category, item=None):
+    """Clicks a category, then `item` in the level it opens (Minimize is a
+    plain slice)."""
+    m = mark()
+    if not ctx_click(category):
+        return m
+    if item is not None:
+        time.sleep(0.3)
+        ctx_click(item)
+    return m
+
+
+def ctx_dismiss():
+    if ctx_open():
+        ctx("Dismiss")
+        wait(lambda: not ctx_open(), 2)
+
+
+def case_titlebar():
+    """The title bar's window pie (context pies' host, opened by the title bar
+    hook over org.ticktock.WindowPie): every slice reaches KWin through
+    org.ticktock.Windows."""
+    ids = setup(desktop_entries=True)
+    if not ids:
+        return
+    env = dict(os.environ)
+    subprocess.Popen([CTX], stdout=APP_LOG, stderr=APP_LOG, env=env)
+    ok = wait(lambda: "true" in dbus("NameHasOwner", "string:org.ticktock.WindowPie", dest="org.freedesktop.DBus",
+                                     path="/", iface="org.freedesktop.DBus"), 15)
+    if not check("context-pies-owns-the-window-pie", bool(ok), ""):
+        return
+    B = ids["Beta one"]
+
+    def win(tag, wid=B):
+        return by_id(tag).get(wid) or {}
+
+    def opened(tag, wid=B):
+        w = win(tag, wid)
+        return context_trigger(w, 640, 300) if w else False
+
+    def action(m, type_, secs=5):
+        return report_after("action", m, lambda d: d.get("type") == type_, secs=secs)
+
+    check("pie-opens", opened("open"), ctx_prop("Hub"))
+    info("slices", ctx_prop("SliceIds"))
+    # Maximize, then its items Fullscreen and No border (flips: the pie stays).
+    m = ctx_choose("Maximize", "Maximize")
+    a = action(m, "window.maximize")
+    check("maximize", a is not None and a["result"] == "ok" and wait(lambda: win("mx")["maximized"], 2), json.dumps(a))
+    ctx_dismiss()
+    run_action({"type": "window.maximize", "window": B})  # back to normal
+    opened("fs")
+    m = ctx_choose("Maximize", "Fullscreen")
+    a = action(m, "window.fullscreen")
+    check("fullscreen", a is not None and wait(lambda: win("fs2")["fullScreen"], 2), json.dumps(a))
+    ctx_dismiss()
+    run_action({"type": "window.fullscreen", "window": B, "checked": False})
+    opened("nb")
+    m = ctx_choose("Maximize", "No border")
+    a = action(m, "window.no-border")
+    check("no-border", a is not None and wait(lambda: win("nb2").get("noBorder"), 2), json.dumps(a))
+    ctx_dismiss()
+    run_action({"type": "window.no-border", "window": B, "checked": False})
+    # Keep on top and Keep below.
+    opened("ko")
+    m = ctx_choose("Keep on top", "Keep on top")
+    a = action(m, "window.keep-on-top")
+    check("keep-on-top", a is not None and wait(lambda: win("ko2")["keepAbove"], 2), json.dumps(a))
+    ctx_dismiss()
+    opened("kb")
+    m = ctx_choose("Keep on top", "Keep below")
+    a = action(m, "window.keep-below")
+    check("keep-below", a is not None and wait(lambda: win("kb2")["keepBelow"], 2), json.dumps(a))
+    ctx_dismiss()
+    run_action({"type": "window.keep-below", "window": B, "checked": False})
+    # The tiles: halves and quarters.
+    for cat, item, want in (("Tile right", "Tile right", lambda g: g[0] == 640 and g[2] == 640),
+                            ("Tile left", "Tile left", lambda g: g[0] == 0 and g[2] == 640),
+                            ("Tile left", "Top left quarter", lambda g: g == [0, 0, 640, 400]),
+                            ("Tile right", "Bottom right quarter", lambda g: g == [640, 400, 640, 400])):
+        opened("t")
+        m = ctx_choose(cat, item)
+        a = action(m, "window.tile")
+        g = wait(lambda: want(win("t2")["geometry"]) and win("t2")["geometry"], 2)
+        check("tile:" + item.lower().replace(" ", "-"), a is not None and bool(g), json.dumps([a, win("t3")["geometry"]]))
+        ctx_dismiss()
+    # Minimize: a plain slice.
+    opened("mn")
+    m = ctx_choose("Minimize")
+    a = action(m, "window.minimize")
+    check("minimize", a is not None and wait(lambda: win("mn2")["minimized"], 2), json.dumps(a))
+    run_action({"type": "window.activate", "window": B})
+    # New window and its items Shortcut… and Window rules….
+    opened("sc")
+    m = ctx_choose("New window", "Shortcut…")
+    a = action(m, "window.shortcut")
+    check("shortcut", a is not None and a["result"] == "ok", json.dumps(a))
+    ctx_dismiss()
+    opened("ru")
+    m = ctx_choose("New window", "Window rules…")
+    a = action(m, "window.rules")
+    check("window-rules", a is not None and a.get("result") in ("ok", "no-kcmshell"), json.dumps(a))
+    ctx_dismiss()
+    opened("nw")
+    m = ctx_choose("New window", "New window")
+    a = action(m, "window.new-window", secs=10)
+    check("new-window", a is not None and bool(wait(lambda: "Beta new" in windows_by_title("nw2"), 8)), json.dumps(a))
+    ctx_dismiss()
+    # Close and Force close are pulled past the rim.
+    opened("cl")
+    m = mark()
+    ctx_click("Close")
+    time.sleep(0.3)
+    ctx_pull("Close")
+    a = action(m, "window.close")
+    check("close", a is not None and bool(wait(lambda: "Beta one closed" in open(WIN_LOG).read(), 3)), json.dumps(a))
+    ctx_dismiss()
+    new_id = (windows_by_title("fc").get("Beta new") or {}).get("id")
+    if new_id and opened("fc1", new_id):
+        m = mark()
+        ctx_click("Close")
+        time.sleep(0.3)
+        ctx_pull("Force close")
+        a = action(m, "window.force-close")
+        check("force-close", a is not None and bool(wait(lambda: new_id not in by_id("fc2"), 5)), json.dumps(a))
+    else:
+        check("force-close", False, "no pie on Beta new")
+    ctx_dismiss()
+    # Move to… (on Alpha one: Beta one is closed by now): on every desktop
+    # (a flip), then to a new desktop.
+    A = ids["Alpha one"]
+    opened("ad", A)
+    m = ctx_choose("Move to…", "All desktops")
+    a = action(m, "window.all-desktops")
+    check("all-desktops", a is not None and wait(lambda: win("ad2", A)["onAllDesktops"], 2), json.dumps(a))
+    ctx_dismiss()
+    run_action({"type": "window.all-desktops", "window": A, "checked": False})
+    before = len(probe("nd0")["desktops"])
+    opened("nd", A)
+    m = ctx_choose("Move to…", "New desktop")
+    a = action(m, "window.to-new-desktop")
+    check("new-desktop", a is not None and wait(lambda: len(probe("nd2")["desktops"]) == before + 1, 2), json.dumps(a))
+    ctx_dismiss()
 
 
 def main():
