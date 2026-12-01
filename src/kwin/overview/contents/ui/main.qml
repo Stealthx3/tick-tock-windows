@@ -116,9 +116,11 @@ KWin.SceneEffect {
     KWin.ShortcutHandler {
         name: "Tick-Tock Window Overview"
         text: "Tick-Tock: window overview"
-        // PLACEHOLDER: no document gives the overview a key of its own
-        // besides Alt+Tab; users can bind one in System Settings.
-        sequence: ""
+        // Meta+Tab (the maintainer's decision 29/30, 2026-12-01; agreed with
+        // tick-tock-input, which only documents it). Plasma binds Meta+Tab to
+        // "Walk through activities"; the Tick-Tock session's shortcut defaults
+        // unbind that (tick-tock-shell).
+        sequence: "Meta+Tab"
         onActivated: effect.visible ? effect.close() : takeSource.call()
     }
 

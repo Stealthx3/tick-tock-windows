@@ -10,7 +10,7 @@
 
 Example: `dbus-send --session --dest=org.ticktock.Windows /Windows org.ticktock.Windows.ShowOverview string:timepiece`
 
-How it works: the overview is the QML scene effect `ticktock-overview`, inside KWin. It registers the global shortcut **"Tick-Tock Window Overview"** (kglobalaccel component `kwin`, no key by default). `ShowOverview` invokes that shortcut through `org.kde.kglobalaccel /component/kwin invokeShortcut`. The effect then asks the program for the source. A caller can invoke the shortcut directly when the program is not running; the source then reads `"shortcut"`.
+How it works: the overview is the QML scene effect `ticktock-overview`, inside KWin. It registers the global shortcut **"Tick-Tock Window Overview"** (kglobalaccel component `kwin`, default key Meta+Tab). `ShowOverview` invokes that shortcut through `org.kde.kglobalaccel /component/kwin invokeShortcut`. The effect then asks the program for the source. A caller can invoke the shortcut directly when the program is not running; the source then reads `"shortcut"`.
 
 | Property | Type | Meaning |
 |---|---|---|
