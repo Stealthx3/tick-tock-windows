@@ -148,6 +148,10 @@ The overview and the deck drew a hard-coded amber, white and black. They now tak
 
 Every pie remembers its own zoom, an accessibility setting (the maintainer's decision; tick-tock-pie-engine `docs/zoom.md`). The window pie inside the overview and the deck passes the key `window` to context pies' `ContextPie.openMenu` (context-pies#19), the key the title bar's window pie uses, so both share one size. Without a key, `openMenu` summons under the key "undefined" (seen on the Dell), so it is always passed. **Test:** e2e case `zoom` stores `window=1.4` in `ticktockrc [Pie][Zoom]` and checks that the pie opens with that key and zoom, in the overview and in the deck. Needs pie-engine#10 and context-pies#19, both on main.
 
+## The overview from the keyboard (fixed, 2026-12-01)
+
+The arrows stepped through the groups' list order, not the order on screen; in a spread, the arrows and Enter still acted on the groups behind it; and after typing, Enter could pick a group the filter had dimmed. Now the aim is a cell (its key, reported as `aimed`), in reading order (rows top to bottom, left to right) of whatever is shown: the groups, or a spread group's windows. Typing aims the first match, the arrows skip dimmed groups, Enter picks the aimed group or switches to the aimed window, and the Menu key's pie opens on the aimed cell. No document gives the overview's keys beyond Esc; these follow the pie's own (rule 2.35: the arrows step, Enter selects). e2e case `keys`.
+
 ## In tick-tock-shell's session (task 5, and the overview)
 
 kwinrc lines for the shell package, in tick-tock-shell#23 (with an autostart entry for `tick-tock-windows`):
