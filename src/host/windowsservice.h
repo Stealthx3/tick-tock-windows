@@ -64,6 +64,10 @@ public Q_SLOTS:
     /// array of desktop file ids; the answer a JSON object id -> the desktop
     /// entry's Name, for the ids that have one.
     QString AppNames(const QString &idsJson) const;
+    /// The motion speed as factors on the motion studies' authored timings,
+    /// a JSON object {"overview": f, "cardFlip": f} (docs/dbus-api.md); one
+    /// key per effect, ready for per-effect speeds.
+    QString Speeds() const;
     /// The overview's custom groups, as a JSON object window id -> group name.
     /// The KWin side sends them on every change and on every doorbell.
     void SetCustomGroups(const QString &groupsJson);

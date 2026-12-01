@@ -214,7 +214,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
   - A quick Alt+Tab switches to the previous window, and the deck shows only if Alt is held past KWin's delay.
   - Shift+Tab flips backward, as plate wov-alttab's input line says.
   - Whether the quick tap should skip the deck entirely is open.
-- **Card-flip timing** (case study p. 54): the deck uses the motion studies' 60 ms rise and 60 ms drop at authored speed (PLACEHOLDER speed factor 1). Open: the overlap of about 40 ms, which is not drawn, and the default speed that doubles every shell timing.
+- **Card-flip timing:** built (the maintainer's decision, 2026-12-01; to be tuned on the Dell). 60 ms rise and 60 ms drop authored, overlapping by 40 ms: the drop starts at once and the rise 20 ms later, so the previous card drops first, also across groups.
 - Group modes (PLACEHOLDER interpretations, plan section 10 "Default group mode and set of modes"):
   - By app is the default.
   - By app also keeps a tile set together as its own group, as plate wov-tray draws ("here by app, with the Research tile set kept together").
@@ -224,10 +224,12 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 - App names: done. Group labels are the desktop entry's `Name`, which the host looks up (`AppNames`, asynchronous; KWin scripting has none). Until it answers, or for a window with no desktop entry, the desktop file id's last part stands in. e2e case `appnames`.
 - The overview has no key of its own besides Alt+Tab (PLACEHOLDER: none; users can bind "Tick-Tock Window Overview").
 - **Overview motion:** built as the motion studies write it (the maintainer's decision, 2026-12-01; to be tuned on the Dell). Every stack moves from where its windows were to its new place: 260 ms when windows regroup, 320 ms when a group spreads or closes again (the other groups shrinking into the row below), 380 ms when Ungrouped deals the stacks out into single cards. The names fade in over 160 ms once a stack settles, and the mode switch and names over 160 ms when the overview opens. `OverviewView.qml` (`regroupMs`, `spreadMs`, `dealMs`, `nameFadeMs`) and `GroupStack.qml` (`moveFrom`).
-- Speeds: the overview's timings run at the motion studies' authored speed (PLACEHOLDER factor 1) until the shell's speed setting reaches KWin effects.
+- **Speeds:** the overview and the card flip run at the shell's motion speed: `[Motion] Speed` in `~/.config/ticktockrc`. It is a multiplier on durations, default 1.0 (Standard); 0 is Off and 2 is Slower (the themes' speed scale). The integration session gave the key name on 2026-12-01 as a PLACEHOLDER; tick-tock-themes may confirm or adjust it. The host reads it with a KConfigXT class (`src/host/windowssettings.kcfg`; decision 18) and answers `Speeds()`. The KWin side asks whenever the overview or the deck opens, so a change applies from the next opening. Standard is twice the motion studies' authored timings (shell settings list, "Animation speed"). Without the host, Standard. Open: per-effect speeds (Window overview, Alt+Tab card flip) have no keys yet. e2e case `speeds`.
 - From before: the placeholder names chosen at M0 (`TickTockWindows`, `TickTock::WindowsCore`/`WindowsHost`, `org.ticktock.windows`); the toolchain minimums.
 
 ## Interface needs
+
+- **ticktockrc `[Motion] Speed`** (PLACEHOLDER name from the integration session, 2026-12-01): read here as a duration multiplier, default 1.0. tick-tock-themes, which owns the group list, may confirm or rename it. Per-effect speed keys are still to be named.
 
 - **From tick-tock-shell:** the kwinrc lines above in the shell package; `tick-tock-windows` started with the session.
 - **From tick-tock-timepiece and tick-tock-home-search:** call `ShowOverview` (routed by the integration session).

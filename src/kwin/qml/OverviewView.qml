@@ -347,7 +347,7 @@ FocusScope {
             modes.push({ mode: it.mode, rect: [Math.round(q.x), Math.round(q.y), Math.round(it.width), Math.round(it.height)] });
         }
         var slot = newSlot.mapToGlobal(0, 0);
-        return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey,
+        return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey, speed: speed,
                  groups: groups.length, cells: cells, modes: modes,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
                  renaming: renaming, pendingGroupWith: Shared.pendingGroupWith,

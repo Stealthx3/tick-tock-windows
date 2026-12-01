@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "windowsservice.h"
+#include "windowssettings.h"
+
+#include <algorithm>
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -143,6 +146,20 @@ bool WindowsService::Grouped(const QString &window) const
         id = QLatin1Char('{') + id + QLatin1Char('}');
     }
     return m_customGroups.contains(id) || m_customGroups.contains(window);
+}
+
+QString WindowsService::Speeds() const
+{
+    // [Motion] Speed multiplies the Standard timings, and Standard runs at
+    // half the speed of the authored timings (shell settings list,
+    // "Animation speed"), so the factor on the authored timings is twice it.
+    static constexpr double StandardOnAuthored = 2;
+    auto *settings = WindowsSettings::self();
+    settings->config()->reparseConfiguration(); // the settings app writes the file
+    settings->load();
+    const double factor = std::clamp(settings->speed(), 0.0, 4.0) * StandardOnAuthored;
+    const QJsonObject out{{QStringLiteral("overview"), factor}, {QStringLiteral("cardFlip"), factor}};
+    return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
 }
 
 void WindowsService::SetCustomGroups(const QString &groupsJson)

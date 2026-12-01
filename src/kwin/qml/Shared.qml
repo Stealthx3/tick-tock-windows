@@ -127,6 +127,32 @@ QtObject {
         method: "SetCustomGroups"
     }
 
+    // The speed settings (ticktockrc, through the host's Speeds) as factors on
+    // the motion studies' authored timings. Until the host answers, or without
+    // it: Standard, which is twice the authored timings (shell settings list,
+    // "Animation speed"). Asked again whenever the overview or the deck opens,
+    // so a change applies from the next opening.
+    property var speeds: ({ overview: 2, cardFlip: 2 })
+    function fetchSpeeds() {
+        speedsCall.call();
+    }
+    property KWin.DBusCall speedsCall: KWin.DBusCall {
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "Speeds"
+        onFinished: returnValue => {
+            try {
+                var got = JSON.parse(returnValue[0] || "{}");
+                if (typeof got.overview === "number" && typeof got.cardFlip === "number"
+                        && (got.overview !== shared.speeds.overview || got.cardFlip !== shared.speeds.cardFlip)) {
+                    shared.speeds = got;
+                }
+            } catch (e) {
+            }
+        }
+    }
+
     function describe(w, rank) {
         var root = Actions.rootTileOf(w);
         return {

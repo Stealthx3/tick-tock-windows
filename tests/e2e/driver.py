@@ -667,6 +667,33 @@ def case_groupwith():
     run_action({"type": "window.group-with", "window": "{no-such-window}"})
     a = report_after("action", m, lambda d: d.get("type") == "window.group-with")
     check("unknown-window-refused", a is not None and a.get("result") == "no-window" and not overview_open(), json.dumps(a))
+def parse(raw):
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None
+
+
+def case_speeds():
+    """The speed settings in ticktockrc reach the overview: the host reads them
+    (Speeds, as factors on the authored timings; Standard is twice them) and
+    the overview asks again whenever it opens."""
+    ids = setup()
+    if not ids:
+        return
+    raw = dbus("Speeds")
+    check("standard-by-default", parse(raw) == {"overview": 2, "cardFlip": 2}, raw)
+    with open(os.path.join(H, "config", "ticktockrc"), "w") as f:
+        f.write("[Motion]\nSpeed=1.5\n")
+    raw = dbus("Speeds")
+    check("motion-speed", parse(raw) == {"overview": 3, "cardFlip": 3}, raw)
+    opened, view = open_overview("timepiece")
+    close_overview()
+    opened, view = open_overview("timepiece")  # the first opening asked; this one has the answer
+    check("the-overview-runs-at-it", view is not None and view.get("speed") == 3, json.dumps(view)[:200] if view else "")
+    close_overview()
+
+
 def case_appnames():
     """Group labels are the apps' names from their desktop entries, looked up
     by org.ticktock.Windows (KWin scripting has none)."""

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: Tick-Tock contributors
+SPDX-License-Identifier: GPL-2.0-or-later
+
+The shell's motion speed in ~/.config/ticktockrc (decision 18 of 2026-12-01:
+KConfigXT classes, one shared ticktockrc, one group per component). The shell
+settings list's "Animation speed" writes it.
+
+PLACEHOLDER key: [Motion] Speed, given by the integration session on
+2026-12-01; tick-tock-themes owns the group list and may adjust it.
+-->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name="ticktockrc"/>
+  <group name="Motion">
+    <entry name="Speed" type="Double">
+      <label>How long every effect takes, as a multiplier on the theme's Standard timings: 0 Off, 0.5 Faster, 1 Standard, 2 Slower.</label>
+      <default>1.0</default>
+      <min>0</min>
+      <max>4</max>
+    </entry>
+  </group>
+</kcfg>
