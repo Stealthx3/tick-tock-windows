@@ -684,9 +684,9 @@ def case_speeds():
     raw = dbus("Speeds")
     check("standard-by-default", parse(raw) == {"overview": 2, "cardFlip": 2}, raw)
     with open(os.path.join(H, "config", "ticktockrc"), "w") as f:
-        f.write("[Motion]\nSpeed=1.5\n")
+        f.write("[Animation]\nAllEffects=slow\n\n[Windows]\nCardFlipSpeed=off\n")
     raw = dbus("Speeds")
-    check("motion-speed", parse(raw) == {"overview": 3, "cardFlip": 3}, raw)
+    check("all-effects-and-per-effect", parse(raw) == {"overview": 3, "cardFlip": 0}, raw)
     opened, view = open_overview("timepiece")
     close_overview()
     opened, view = open_overview("timepiece")  # the first opening asked; this one has the answer

@@ -150,15 +150,24 @@ bool WindowsService::Grouped(const QString &window) const
 
 QString WindowsService::Speeds() const
 {
-    // [Motion] Speed multiplies the Standard timings, and Standard runs at
-    // half the speed of the authored timings (shell settings list,
-    // "Animation speed"), so the factor on the authored timings is twice it.
+    // tick-tock-themes' docs/settings-conventions.md: [Animation] AllEffects,
+    // overridden per effect in [Windows]: off 0, faster 0.5, fast 0.75,
+    // standard 1, slow 1.5, slower 2 times Standard. Standard is the
+    // half-speed look, twice the motion studies' authored timings (the
+    // maintainer, 2026-12-01: "keep today's feel").
+    static constexpr double Steps[] = {0, 0.5, 0.75, 1, 1.5, 2};
     static constexpr double StandardOnAuthored = 2;
     auto *settings = WindowsSettings::self();
     settings->config()->reparseConfiguration(); // the settings app writes the file
     settings->load();
-    const double factor = std::clamp(settings->speed(), 0.0, 4.0) * StandardOnAuthored;
-    const QJsonObject out{{QStringLiteral("overview"), factor}, {QStringLiteral("cardFlip"), factor}};
+    const int all = std::clamp(settings->allEffects(), 0, 5);
+    // Per effect: 0 is "all" (also an absent key), 1 to 6 the steps.
+    const auto factor = [all](int own) {
+        const int step = own <= 0 || own > 6 ? all : own - 1;
+        return Steps[step] * StandardOnAuthored;
+    };
+    const QJsonObject out{{QStringLiteral("overview"), factor(settings->overviewSpeed())},
+                          {QStringLiteral("cardFlip"), factor(settings->cardFlipSpeed())}};
     return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
 }
 

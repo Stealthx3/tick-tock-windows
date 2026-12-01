@@ -3,23 +3,60 @@
 SPDX-FileCopyrightText: Tick-Tock contributors
 SPDX-License-Identifier: GPL-2.0-or-later
 
-The shell's motion speed in ~/.config/ticktockrc (decision 18 of 2026-12-01:
-KConfigXT classes, one shared ticktockrc, one group per component). The shell
-settings list's "Animation speed" writes it.
+The window overview's settings in ~/.config/ticktockrc (the maintainer's
+decision 18 of 2026-12-01: KConfigXT classes, one shared ticktockrc, one group
+per component). The shell settings list's "Animation speed" writes them:
+Window overview and Alt+Tab card flip, each over All effects.
 
-PLACEHOLDER key: [Motion] Speed, given by the integration session on
-2026-12-01; tick-tock-themes owns the group list and may adjust it.
+[Animation] AllEffects is shared and owned by tick-tock-themes
+(docs/settings-conventions.md there): read it, never write it. An absent
+per-effect key follows it ("all"). Standard is today's feel: twice the motion
+studies' timings (the maintainer, 2026-12-01). PLACEHOLDER steps.
 -->
 <kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
       xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
   <kcfgfile name="ticktockrc"/>
-  <group name="Motion">
-    <entry name="Speed" type="Double">
-      <label>How long every effect takes, as a multiplier on the theme's Standard timings: 0 Off, 0.5 Faster, 1 Standard, 2 Slower.</label>
-      <default>1.0</default>
-      <min>0</min>
-      <max>4</max>
+  <group name="Animation">
+    <entry name="AllEffects" type="Enum">
+      <label>The All effects speed.</label>
+      <choices>
+        <choice name="off"/>
+        <choice name="faster"/>
+        <choice name="fast"/>
+        <choice name="standard"/>
+        <choice name="slow"/>
+        <choice name="slower"/>
+      </choices>
+      <default>standard</default>
+    </entry>
+  </group>
+  <group name="Windows">
+    <entry name="OverviewSpeed" type="Enum">
+      <label>The window overview's speed: windows gathering into groups and returning. "all" follows All effects.</label>
+      <choices>
+        <choice name="all"/>
+        <choice name="off"/>
+        <choice name="faster"/>
+        <choice name="fast"/>
+        <choice name="standard"/>
+        <choice name="slow"/>
+        <choice name="slower"/>
+      </choices>
+      <default>all</default>
+    </entry>
+    <entry name="CardFlipSpeed" type="Enum">
+      <label>The Alt+Tab card flip's speed. "all" follows All effects.</label>
+      <choices>
+        <choice name="all"/>
+        <choice name="off"/>
+        <choice name="faster"/>
+        <choice name="fast"/>
+        <choice name="standard"/>
+        <choice name="slow"/>
+        <choice name="slower"/>
+      </choices>
+      <default>all</default>
     </entry>
   </group>
 </kcfg>
