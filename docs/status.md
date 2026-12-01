@@ -146,7 +146,7 @@ The overview and the deck drew a hard-coded amber, white and black. They now tak
 
 ## The window pie's remembered zoom (pie engine #10, 2026-12-01)
 
-Every pie remembers its own zoom, an accessibility setting (the maintainer's decision; tick-tock-pie-engine `docs/zoom.md`). The window pie inside the overview and the deck sets its controller's `zoomKey` to `window`, the key the title bar's window pie uses, so both share one size. Older pie engines have no `zoomKey`; then the pie opens at the theme's size as before. **Test:** e2e case `zoom` stores `window=1.4` in `ticktockrc [Pie][Zoom]` and checks that the pie opens with that key and zoom, in the overview and in the deck. It needs pie-engine#10 on main (checked on the Dell against that branch).
+Every pie remembers its own zoom, an accessibility setting (the maintainer's decision; tick-tock-pie-engine `docs/zoom.md`). The window pie inside the overview and the deck passes the key `window` to context pies' `ContextPie.openMenu` (context-pies#19), the key the title bar's window pie uses, so both share one size. Without a key, `openMenu` summons under the key "undefined" (seen on the Dell), so it is always passed. **Test:** e2e case `zoom` stores `window=1.4` in `ticktockrc [Pie][Zoom]` and checks that the pie opens with that key and zoom, in the overview and in the deck. Needs pie-engine#10 and context-pies#19, both on main.
 
 ## In tick-tock-shell's session (task 5, and the overview)
 
