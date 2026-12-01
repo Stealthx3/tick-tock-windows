@@ -144,6 +144,10 @@ The overview and the deck drew a hard-coded amber, white and black. They now tak
 - **PLACEHOLDER mapping** (no document gives the overview's tokens): the attention amber is the theme's `accent`; text is `label`; the dim behind the overview and the deck, and the rename plate, are `surface`; the filter plate and the empty slot are `label` at low opacity.
 - **Tests:** e2e case `theme` checks Ember's accent, switches `ActiveTheme.source` to a version 3 theme with a blue accent, sees the overview follow, and switches back. `fallback` checks Ember's colors without the themes module. `tests/e2e/lab-deps.sh` now builds tick-tock-themes. Passes on Arch 6.8.3, Ubuntu 6.6.7 and the Dell 6.7.5.
 
+## The window pie's remembered zoom (pie engine #10, 2026-12-01)
+
+Every pie remembers its own zoom, an accessibility setting (the maintainer's decision; tick-tock-pie-engine `docs/zoom.md`). The window pie inside the overview and the deck sets its controller's `zoomKey` to `window`, the key the title bar's window pie uses, so both share one size. Older pie engines have no `zoomKey`; then the pie opens at the theme's size as before. **Test:** e2e case `zoom` stores `window=1.4` in `ticktockrc [Pie][Zoom]` and checks that the pie opens with that key and zoom, in the overview and in the deck. It needs pie-engine#10 on main (checked on the Dell against that branch).
+
 ## In tick-tock-shell's session (task 5, and the overview)
 
 kwinrc lines for the shell package, in tick-tock-shell#23 (with an autostart entry for `tick-tock-windows`):

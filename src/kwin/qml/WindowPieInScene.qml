@@ -68,6 +68,8 @@ Item {
             level: levels.length,
             window: target ? Actions.idOf(target) : "",
             hub: cp.controller.hubLabel,
+            zoomKey: cp.controller.activeZoomKey || "",
+            zoom: cp.controller.zoom || 1,
             center: l ? [Math.round(origin.x + l.x), Math.round(origin.y + l.y)] : [],
             slices: slices
         };
@@ -140,6 +142,14 @@ Item {
         onClosed: {
             scene.target = null;
             scene.pieClosed();
+        }
+        // The window pie's remembered zoom (an accessibility setting, pie
+        // engine docs/zoom.md): the key "window", shared with the title bar's
+        // window pie. Older pie engines have no zoomKey.
+        Component.onCompleted: {
+            if (controller && "zoomKey" in controller) {
+                controller.zoomKey = "window";
+            }
         }
     }
 }

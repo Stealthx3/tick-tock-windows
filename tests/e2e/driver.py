@@ -588,6 +588,27 @@ def measure_pie(window_id):
     check("no-leak", growth is not None and growth < 16 * 1024, str(growth))
 
 
+def case_zoom():
+    """The window pie inside KWin remembers its zoom under the key "window"
+    (pie engine docs/zoom.md), shared with the title bar's window pie."""
+    with open(os.path.join(os.environ["XDG_CONFIG_HOME"], "ticktockrc"), "w") as f:
+        f.write("[Pie][Zoom]\nwindow=1.4\n")
+    ids = setup()
+    if not ids:
+        return
+    opened, view = open_overview("timepiece")
+    pie = pie_on(view, ids["Beta one"])
+    check("overview-pie-key", pie is not None and pie.get("zoomKey") == "window", json.dumps({k: (pie or {}).get(k) for k in ("zoomKey", "zoom")}))
+    check("overview-pie-remembered-zoom", pie is not None and abs(pie.get("zoom", 0) - 1.4) < 0.01, str((pie or {}).get("zoom")))
+    fake("key", KEY["esc"], "sleep", 300)
+    close_overview()
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 500, "key", KEY["space"], "sleep", 500)
+    pie = report_after("window-pie-opened", m)
+    fake("key", KEY["esc"], "sleep", 200, "keyup", KEY["alt"], "sleep", 400)
+    check("deck-pie-key", pie is not None and pie.get("zoomKey") == "window" and abs(pie.get("zoom", 0) - 1.4) < 0.01,
+          json.dumps({k: (pie or {}).get(k) for k in ("zoomKey", "zoom")}))
+
 EMBER_ACCENT = "#ffb23f"  # tick-tock-themes' themes/ember
 BLUE_ACCENT = "#3fa9ff"  # a version 3 theme: Ember with a blue accent (theme-format.md)
 
