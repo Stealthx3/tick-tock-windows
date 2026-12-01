@@ -62,12 +62,22 @@ function group(windows, mode) {
         groups[index[key]].windows.push(w.id);
     }
 
+    // A tile set is named by its apps (the maintainer, 2026-12-01), most
+    // recent first, each once. PLACEHOLDER separator " + ".
+    function addAppName(g, w) {
+        var n = w.appName || w.appId || w.title;
+        g.apps = g.apps || [];
+        if (n && g.apps.indexOf(n) < 0) {
+            g.apps.push(n);
+            g.name = g.apps.join(" + ");
+        }
+    }
+
     for (var i = 0; i < sorted.length; ++i) {
         var w = sorted[i];
         if (w.tileSet && sets[w.tileSet]) {
-            // PLACEHOLDER name: the artbook's plate names a tile set
-            // ("Research") but no document says where the name comes from.
-            add("tile-set:" + w.tileSet, "tile-set", "Tile set", w);
+            add("tile-set:" + w.tileSet, "tile-set", "", w);
+            addAppName(groups[index["tile-set:" + w.tileSet]], w);
         } else if (mode === "app") {
             add("app:" + (w.appId || w.id), "app", w.appName || w.appId || w.title, w);
         } else if (mode === "custom" && w.customGroup) {
@@ -76,6 +86,7 @@ function group(windows, mode) {
             add("window:" + w.id, "single", w.title || w.appName, w);
         }
     }
+    groups.forEach(function (g) { delete g.apps; });
     return groups;
 }
 

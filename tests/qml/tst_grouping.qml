@@ -32,6 +32,15 @@ TestCase {
         compare(keys(Grouping.group(sample(), "tile-sets")), ["window:b1=b1", "window:a2=a2", "window:a1=a1", "tile-set:t=c1,c2"]);
     }
 
+    function test_tileSetNamedByItsApps() {
+        // Named by its apps, most recent first, each once (2026-12-01).
+        var ws = [win("c1", "Files", 3, "t"), win("d1", "Notes", 4, "t"), win("c2", "Files", 1, "t")];
+        var g = Grouping.group(ws, "app");
+        compare(g.length, 1);
+        compare(g[0].name, "Notes + Files");
+        compare(g[0].apps, undefined);
+    }
+
     function test_loneTiledWindowIsNoSet() {
         var ws = [win("a1", "A", 2, "t"), win("a2", "A", 1)];
         compare(keys(Grouping.group(ws, "app")), ["app:A=a1,a2"]);

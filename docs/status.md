@@ -220,7 +220,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
   - By app also keeps a tile set together as its own group, as plate wov-tray draws ("here by app, with the Research tile set kept together").
   - Tile sets mode groups only the tile sets; every other window is on its own.
   - Custom mode leaves windows nobody grouped on their own.
-- A tile set's name: plate wov-tray names one "Research", but nothing says where the name comes from. PLACEHOLDER "Tile set".
+- A tile set's name: named by its apps, most recent first, each once (the maintainer's decision, 2026-12-01), for example "Notes + Files". PLACEHOLDER separator " + ".
 - App names: done. Group labels are the desktop entry's `Name`, which the host looks up (`AppNames`, asynchronous; KWin scripting has none). Until it answers, or for a window with no desktop entry, the desktop file id's last part stands in. e2e case `appnames`.
 - The overview has no key of its own besides Alt+Tab (PLACEHOLDER: none; users can bind "Tick-Tock Window Overview").
 - Speeds: the overview's timings run at the motion studies' authored speed (PLACEHOLDER factor 1) until the shell's speed setting reaches KWin effects.
