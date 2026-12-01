@@ -8,7 +8,7 @@ Brief: Prompt 10 of `tick-tock-shell/docs/handoff/starting-prompts.md`.
 |---|---|
 | 1. Check first: a QML scene effect from KWin's Overview QML, group modes over libtaskmanager, KWin's tiles as one unit | Done (#3, merged). Reported below. |
 | 2. The window overview: every way in, group modes, spread a group, a window pie on a window | Done, with Custom mode's drag to regroup (`m5-custom-drag`). |
-| 3. The Alt+Tab deck (TabBox package) | Done: flips one card at a time, switches windows, Q closes, Space opens the window pie. |
+| 3. The Alt+Tab deck (TabBox package) | Done, rebuilt inside the overview (2026-12-01): Alt+Tab opens the overview and the cards flip there; switches windows, Q closes, Space opens the window pie. |
 | 4. The window pie from context pies' model, run against KWin | Done inside the overview and the deck (maintainer decision below), with the categories (maintainer decision 2026-11-30): Maximize holds Fullscreen and No border; Keep on top, Keep below; Tile right and left, their quarters; Close, Force close; New window, Shortcut… and Window rules; Minimize stays plain. Outside the overview, the pie belongs to context pies' title bar hook for now (Interface needs). |
 | 5. Screen-edge tiling | kwinrc lines in tick-tock-shell#23 (approved). The pie's tile slices point the way the edges tile (tested). |
 
@@ -29,7 +29,7 @@ On the Dell, the deck works with Qt Quick's GPU renderer, so the lab's `QT_QUICK
 The cases (`tests/e2e/driver.py`):
 
 - **`ways`: every way in opens the same overview.** `ShowOverview("timepiece")`, `ShowOverview("home")`, the effect's own shortcut and Alt+Tab all show the same groups. `OverviewOpen` follows it, and every change emits `PropertiesChanged`. The four-finger swipe cannot be faked in a nested session (Linux machine checklist).
-- **`deck`: the Alt+Tab deck switches windows.** One Tab switches to the previous window, two cross into another group, Space opens the window pie on the raised card and its slice acts, Q closes the raised window.
+- **`deck`: Alt+Tab opens the overview, flips the cards inside it and switches windows.** The overview opens with source `alttab` and raises the selected window's card in its own groups, then closes when Alt is let go. One Tab switches to the previous window, two cross into another group. Space opens the window pie on the raised card, the pie stays in the overview, and its slice acts. Q closes the raised window.
 - **`pie`: the window pie's slices act on the window, inside the overview.**
   - Eight slices clockwise from the top in the artbook's order. Tile right at 3 o'clock and Tile left at 9 tile the right and left halves, as the edges do.
   - Maximize, Keep on top (a flip: the pie stays open), Minimize, New window (the app starts again), and Close pulled past the rim all act. The overview stays open.
@@ -84,7 +84,20 @@ In the lab guest, in a headless nested KWin, on Arch with Plasma 6.8.3 and Ubunt
 - **KWin does not restore a set:** with both minimized, activating one leaves the other minimized. Nothing in KWin's tiles raises the others.
 - **The overview does it:** picking a tile set brings each of its windows back and raises it, in stacking order, then activates the front one (`restoreTileSet`). Measured: both come back, the chosen one active.
 
-### The Alt+Tab deck as a window switcher (TabBox) package: works
+### Alt+Tab inside the overview (2026-12-01)
+
+The maintainer: "The deck flip animation is supposed to happen *within* the window overview space." Artbook rule 5.15 says the same: Alt+Tab opens the same overview. The separate full-screen deck (`DeckView.qml`) is gone, and so is the long-Alt+Tab glide idea.
+
+- **KWin's TabBox still runs the keys:** Alt held, Tab and Shift+Tab, the quick tap that switches without showing anything (decision 26), and switching when Alt is let go. KWin calls its TabBox input filter before the effects filter, so while Alt is held the keys go to the TabBox, not to the overview.
+- **`src/kwin/deck` is now a bridge.** It draws nothing; it is still selected with `[TabBox] LayoutName=ticktock-deck`.
+  - It sets `Shared.flipping`, `flipOrder` and `flipSelected`. The overview effect opens on them (source `alttab`) and raises the selected window's card in its own groups, ordered by KWin's Alt+Tab order. The overview closes with the TabBox.
+  - Its invisible full-screen window takes the keys KWin hands on: Q closes the raised window, and Space opens its window pie in the overview (`Shared.flipPie`).
+- **Ending the flip from the overview:** the overview ends the flip through `Shared.flipChoose`, which calls the TabBox model's `activate(index)`: KWin activates that window and closes the TabBox.
+  - A click on a group switches to its raised (or front) window; a right-click opens that window's pie. Clicks reach the overview because KWin's effects filter comes before its internal-window filter.
+  - After Space, the flip ends on the raised window, as letting go of Alt would (decision 25). The pie stays in the overview with the keyboard and the pointer, and the overview closes with the pie.
+- No compiled code: KWin's own way for an effect to replace the TabBox (`EffectsHandler::refTabBox`) is C++ only.
+
+### The Alt+Tab deck as a window switcher (TabBox) package: works (superseded above)
 
 - `src/kwin/deck` (`KWin/WindowSwitcher`, selected with `[TabBox] LayoutName=ticktock-deck`) draws the overview's groups with the same QML components (`GroupStack`) and KWin's own Alt+Tab order. KWin moves the selection on Tab and Shift+Tab, and switches on releasing Alt.
 - **Q and Space reach the deck:** KWin hands keys it does not use to the switcher's window while Alt is held (`TabBox::keyPress`, `grabbedKeyEvent`). Two conditions:

@@ -6,7 +6,6 @@ singleton Look 0.1 Look.qml
 Reporter 0.1 Reporter.qml
 GroupStack 0.1 GroupStack.qml
 OverviewView 0.1 OverviewView.qml
-DeckView 0.1 DeckView.qml
 WindowPieLayer 0.1 WindowPieLayer.qml
 Actions 0.1 actions.js
 Grouping 0.1 grouping.js

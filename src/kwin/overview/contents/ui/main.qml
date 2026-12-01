@@ -73,6 +73,22 @@ KWin.SceneEffect {
 
     TT.Reporter { id: reporter }
 
+    // Alt+Tab opens this overview and its cards flip here (rules 5.15 to
+    // 5.17): KWin's TabBox runs the keys, the TabBox package (src/kwin/deck)
+    // says when. The overview closes with it, unless a window pie opened from
+    // the flip is still up (decision 25); it then closes with the pie.
+    Connections {
+        target: TT.Shared
+        function onFlippingChanged() {
+            if (TT.Shared.flipping) {
+                TT.Shared.flipPieOpen = false;
+                effect.open("alttab");
+            } else if (!TT.Shared.flipPieOpen) {
+                effect.close();
+            }
+        }
+    }
+
     // One-way: actions KWin cannot run itself (New window starts the app
     // again), for org.ticktock.Windows. The reply is not waited for.
     KWin.DBusCall {
