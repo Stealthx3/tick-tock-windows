@@ -213,8 +213,10 @@ def case_check():
     d = report_after("window-pie-opened", m, secs=1) or report_after("window-pie-requested", m, lambda d: d.get("from") == "overview", secs=1)
     check("deck-gets-keys", d is not None, json.dumps(d)[:200])
     # After Alt is let go the pie stays; a right-click closes it at the top
-    # level (rule 1.12), and the overview with it.
-    fake("move", 40, 40, "sleep", 100, "click", "right", "sleep", 400)
+    # level (rule 1.12), and the overview with it. Right-click on the hub:
+    # a pointer moved across the pie would aim (and pull) a slice on the way.
+    hub = (d or {}).get("center") or [40, 40]
+    fake("move", hub[0], hub[1], "sleep", 100, "click", "right", "sleep", 400)
     check("deck-closes", report_after("deck-closed", m) is not None)
     check("overview-closes-with-the-pie", report_after("overview-closed", m) is not None)
 
