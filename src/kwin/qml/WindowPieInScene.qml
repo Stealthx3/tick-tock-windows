@@ -33,7 +33,9 @@ Item {
             return false;
         }
         target = window;
-        if (!cp.openMenu(json, position.x, position.y)) {
+        // The remembered zoom's key (pie engine docs/zoom.md), passed at
+        // summon: it wins over the controller's.
+        if (!cp.openMenu(json, position.x, position.y, "window")) {
             target = null;
             return false;
         }
@@ -142,14 +144,6 @@ Item {
         onClosed: {
             scene.target = null;
             scene.pieClosed();
-        }
-        // The window pie's remembered zoom (an accessibility setting, pie
-        // engine docs/zoom.md): the key "window", shared with the title bar's
-        // window pie. Older pie engines have no zoomKey.
-        Component.onCompleted: {
-            if (controller && "zoomKey" in controller) {
-                controller.zoomKey = "window";
-            }
         }
     }
 }
