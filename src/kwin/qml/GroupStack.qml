@@ -38,6 +38,54 @@ Item {
     // The artbook's attention amber (ed. 5.13): the active theme's accent.
     readonly property color amber: Look.accent
 
+    // Motion (motion studies; the maintainer's decision, 2026-12-01): a stack
+    // moves from where its windows were (`fromRect`, in the overview's
+    // coordinates) to its place (`origin`, the same coordinates), and its name
+    // fades in once it has settled.
+    property rect fromRect: Qt.rect(0, 0, 0, 0)
+    property point origin: Qt.point(0, 0)
+    property real moveProgress: 1
+    readonly property bool moving: moveProgress < 1 && fromRect.width > 0
+    property int nameFadeMs: 160
+    // The overview's own fade-in of every name when it opens.
+    property real nameOpacity: 1
+
+    function moveFrom(r, ms) {
+        if (!r || ms <= 0 || r.width <= 0) {
+            return;
+        }
+        fromRect = r;
+        mover.duration = ms * speed;
+        label.opacity = 0;
+        mover.restart();
+    }
+    NumberAnimation {
+        id: mover
+        target: stack
+        property: "moveProgress"
+        from: 0
+        to: 1
+        easing.type: Easing.InOutCubic
+        onFinished: nameFade.restart()
+    }
+    NumberAnimation {
+        id: nameFade
+        target: label
+        property: "opacity"
+        to: 1
+        duration: stack.nameFadeMs * stack.speed
+    }
+    transform: [
+        Scale {
+            xScale: stack.moving ? 1 + (stack.fromRect.width / Math.max(1, stack.width) - 1) * (1 - stack.moveProgress) : 1
+            yScale: stack.moving ? 1 + (stack.fromRect.height / Math.max(1, stack.height) - 1) * (1 - stack.moveProgress) : 1
+        },
+        Translate {
+            x: stack.moving ? (stack.fromRect.x - stack.origin.x) * (1 - stack.moveProgress) : 0
+            y: stack.moving ? (stack.fromRect.y - stack.origin.y) * (1 - stack.moveProgress) : 0
+        }
+    ]
+
     signal clicked(var window, int button)
     signal pressAndHold(var window)
     signal labelDoubleClicked()
@@ -116,7 +164,7 @@ Item {
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
-        color: Look.label
+        color: Look.alpha(Look.label, stack.nameOpacity)
         text: stack.windows.length > 1 ? stack.name + "  ·  " + stack.windows.length : stack.name
         MouseArea {
             anchors.fill: parent

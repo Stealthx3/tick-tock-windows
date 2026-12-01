@@ -37,6 +37,59 @@ FocusScope {
     property string filterText: ""
 
     readonly property color amber: Look.accent // the active theme's accent
+
+    // Motion (motion studies, ovtray, ovspread and ovgroup; built as written,
+    // the maintainer's decision of 2026-12-01, to be tuned on hardware). Every
+    // timing runs at `speed`.
+    readonly property int regroupMs: 260  // a window joins or leaves a group
+    readonly property int spreadMs: 320   // a group spreads, or closes again
+    readonly property int dealMs: 380     // Ungrouped: the stacks deal out
+    readonly property int nameFadeMs: 160 // the names, once the stacks settle
+    // Where each window's stack was before the last change, by window id, in
+    // this item's coordinates; and how long the move from there takes.
+    property var lastRects: ({})
+    property int moveMs: 0
+    property string lastMode: ""
+    property real openFade: 0
+    NumberAnimation on openFade { from: 0; to: 1; duration: view.nameFadeMs * view.speed }
+
+    function stacksNow() {
+        var out = [];
+        [groupLayout, spreadLayout].forEach(function (l) {
+            for (var i = 0; i < l.children.length; ++i) {
+                if (l.children[i].contentItem) {
+                    out.push(l.children[i].contentItem);
+                }
+            }
+        });
+        for (var j = 0; j < shrunkRepeater.count; ++j) {
+            out.push(shrunkRepeater.itemAt(j));
+        }
+        return out;
+    }
+    function remember(ms) {
+        var rects = {};
+        stacksNow().forEach(function (st) {
+            if (!st || !st.visible || !st.windows) {
+                return;
+            }
+            var r = st.mapToItem(view, 0, 0, st.width, st.height);
+            st.windows.forEach(function (w) {
+                rects[Actions.idOf(w)] = Qt.rect(r.x, r.y, r.width, r.height);
+            });
+        });
+        lastRects = rects;
+        moveMs = ms;
+    }
+    function fromRectOf(windows) {
+        return windows && windows.length > 0 ? lastRects[Actions.idOf(windows[0])] : undefined;
+    }
+    function setSpread(key) {
+        if (key !== spreadKey) {
+            remember(spreadMs);
+            spreadKey = key;
+        }
+    }
     readonly property var spreadGroup: {
         for (var i = 0; i < groups.length; ++i) {
             if (groups[i].key === spreadKey) {
@@ -199,6 +252,8 @@ FocusScope {
     }
 
     function refresh() {
+        remember(Shared.groupMode === "ungrouped" && lastMode !== "" && lastMode !== "ungrouped" ? dealMs : regroupMs);
+        lastMode = Shared.groupMode;
         windows = Shared.shownWindows(screen, KWin.Workspace.currentDesktop);
         groups = Shared.groups(windows);
         if (spreadKey !== "" && !spreadGroup) {
@@ -253,14 +308,17 @@ FocusScope {
         } else if (ws.length === 1) {
             switchTo(ws[0]);
         } else {
-            spreadKey = group.key;
+            setSpread(group.key);
         }
     }
 
     function setMode(mode) {
-        Shared.groupMode = mode;
         spreadKey = "";
-        refresh();
+        if (mode !== Shared.groupMode) {
+            Shared.groupMode = mode; // refreshes once, with the deal-out's timing for Ungrouped
+        } else {
+            refresh();
+        }
     }
 
     // Where every group (or spread window) sits on screen, for the reports.
@@ -298,7 +356,8 @@ FocusScope {
     }
     Timer {
         id: settle
-        interval: 400
+        // After the longest move and the names' fade.
+        interval: Math.max(400, (view.dealMs + view.nameFadeMs) * view.speed + 60)
         onTriggered: view.pieEvent("overview-view", view.snapshot())
     }
     onGroupsChanged: settle.restart()
@@ -351,7 +410,7 @@ FocusScope {
             } else if (filterText !== "") {
                 filterText = "";
             } else if (spreadKey !== "") {
-                spreadKey = "";
+                setSpread("");
             } else {
                 done();
             }
@@ -391,12 +450,13 @@ FocusScope {
     }
     MouseArea {
         anchors.fill: parent
-        onClicked: view.spreadKey !== "" ? (view.spreadKey = "") : view.done()
+        onClicked: view.spreadKey !== "" ? view.setSpread("") : view.done()
     }
 
     // The group mode switch (plate wov-tray). Labels from the case study, p. 54.
     Row {
         id: modeSwitch
+        opacity: view.openFade
         anchors.top: parent.top
         anchors.topMargin: 24
         anchors.horizontalCenter: parent.horizontalCenter
@@ -468,6 +528,10 @@ FocusScope {
                     aimed: view.aimedKey === objectName
                     dimmed: !view.matches(cell.modelData)
                     speed: view.speed
+                    origin: Qt.point(groupLayout.x + cell.x, groupLayout.y + cell.y)
+                    nameFadeMs: view.nameFadeMs
+                    nameOpacity: view.openFade
+                    Component.onCompleted: moveFrom(view.fromRectOf(cell.members), view.moveMs)
                     objectName: "group:" + cell.modelData.key
                     dropTarget: view.dropKey === cell.modelData.key
                     // PLACEHOLDER wording: the plate shows a name for the drop.
@@ -528,6 +592,10 @@ FocusScope {
                     windows: [wcell.modelData]
                     name: wcell.modelData.caption
                     speed: view.speed
+                    origin: Qt.point(spreadLayout.x + wcell.x, spreadLayout.y + wcell.y)
+                    nameFadeMs: view.nameFadeMs
+                    nameOpacity: view.openFade
+                    Component.onCompleted: moveFrom(view.fromRectOf([wcell.modelData]), view.moveMs)
                     objectName: "window:" + Actions.idOf(wcell.modelData)
                     aimed: view.aimedKey === objectName
                     onClicked: (window, button) => {
@@ -547,12 +615,14 @@ FocusScope {
 
     // The other groups, shrunk to a row of small stacks below (plate wov-spread).
     Row {
+        id: shrunkRow
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 30
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 24
         visible: view.spreadKey !== ""
         Repeater {
+            id: shrunkRepeater
             model: view.spreadKey !== "" ? view.groups.filter(function (g) { return g.key !== view.spreadKey; }) : []
             delegate: GroupStack {
                 required property var modelData
@@ -562,6 +632,10 @@ FocusScope {
                 name: modelData.name
                 kind: modelData.kind
                 speed: view.speed
+                origin: Qt.point(shrunkRow.x + x, shrunkRow.y + y)
+                nameFadeMs: view.nameFadeMs
+                nameOpacity: view.openFade
+                Component.onCompleted: moveFrom(view.fromRectOf(windows), view.moveMs)
                 onClicked: (window, button) => view.pickGroup(modelData)
             }
         }
