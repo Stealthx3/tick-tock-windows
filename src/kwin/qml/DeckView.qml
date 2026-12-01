@@ -96,8 +96,9 @@ FocusScope {
         opacity: 0.55 // PLACEHOLDER: the overview's dim
     }
 
+    // Not "layout": ExpoCell's own property of that name would shadow it.
     ExpoLayout {
-        id: layout
+        id: deckLayout
         anchors.fill: parent
         anchors.margins: 60
         placementMode: ExpoLayout.Rows
@@ -109,7 +110,7 @@ FocusScope {
                 required property var modelData
                 readonly property var members: modelData.windows.map(deck.windowById).filter(function (w) { return w !== null; })
                 readonly property var front: members.length > 0 ? members[0] : null
-                layout: layout
+                layout: deckLayout
                 persistentKey: modelData.key
                 naturalX: front ? front.x - front.output.geometry.x : 0
                 naturalY: front ? front.y - front.output.geometry.y : 0
@@ -117,6 +118,7 @@ FocusScope {
                 naturalHeight: front ? front.height * 1.15 : 100
                 contentItem: GroupStack {
                     parent: cell
+                    objectName: "group:" + cell.modelData.key
                     windows: cell.members
                     name: cell.modelData.name
                     kind: cell.modelData.kind
@@ -124,9 +126,28 @@ FocusScope {
                     speed: deck.speed
                 }
             }
-            onObjectAdded: (index, object) => object.parent = layout
+            onObjectAdded: (index, object) => object.parent = deckLayout
             onObjectRemoved: (index, object) => object.parent = null
         }
+    }
+
+    // For tests: where the groups landed, once the layout has settled.
+    function cells() {
+        var out = [];
+        var kids = deckLayout.children;
+        for (var i = 0; i < kids.length; ++i) {
+            var c = kids[i].contentItem;
+            if (c && c.objectName.indexOf("group:") === 0) {
+                var p = c.mapToItem(deck, 0, 0);
+                out.push({ key: c.objectName.substring(6), rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)] });
+            }
+        }
+        return { layout: [Math.round(deckLayout.x), Math.round(deckLayout.y), Math.round(deckLayout.width), Math.round(deckLayout.height)], cells: out };
+    }
+    Timer {
+        interval: 300
+        running: deck.visible && deck.groups.length > 0
+        onTriggered: deck.pieEvent("deck-cells", deck.cells())
     }
 
     // The window pie on the raised card (case study p. 54: Space opens it).

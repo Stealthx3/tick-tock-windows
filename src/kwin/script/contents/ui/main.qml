@@ -26,6 +26,7 @@ Item {
             keepAbove: w.keepAbove,
             keepBelow: w.keepBelow,
             fullScreen: w.fullScreen,
+            noBorder: w.noBorder,
             onAllDesktops: w.onAllDesktops,
             desktops: w.desktops.map(function (d) { return d.id; }),
             screen: w.output ? w.output.name : "",
