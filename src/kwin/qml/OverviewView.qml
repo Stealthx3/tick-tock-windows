@@ -34,7 +34,7 @@ FocusScope {
     property int aimedIndex: 0
     property string filterText: ""
 
-    readonly property color amber: "#FFB23F"
+    readonly property color amber: Look.accent // the active theme's accent
     readonly property var spreadGroup: {
         for (var i = 0; i < groups.length; ++i) {
             if (groups[i].key === spreadKey) {
@@ -215,7 +215,8 @@ FocusScope {
         return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey,
                  groups: groups.length, cells: cells, modes: modes,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
-                 renaming: renaming };
+                 renaming: renaming,
+                 look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
     }
     Timer {
         id: settle
@@ -299,7 +300,7 @@ FocusScope {
     }
     Rectangle {
         anchors.fill: parent
-        color: "black"
+        color: Look.surface // PLACEHOLDER: the theme's surface as the dim
         opacity: 0.55
     }
     MouseArea {
@@ -323,7 +324,7 @@ FocusScope {
                 spacing: 4
                 Text {
                     text: modelData[1]
-                    color: "white"
+                    color: Look.label
                     font.pixelSize: 15
                     MouseArea { anchors.fill: parent; onClicked: view.setMode(modelData[0]) }
                 }
@@ -344,8 +345,8 @@ FocusScope {
         width: Math.max(160, filterLabel.implicitWidth + 32)
         height: filterLabel.implicitHeight + 14
         radius: height / 2
-        color: Qt.rgba(1, 1, 1, 0.12)
-        Text { id: filterLabel; anchors.centerIn: parent; color: "white"; text: view.filterText }
+        color: Look.alpha(Look.label, 0.12)
+        Text { id: filterLabel; anchors.centerIn: parent; color: Look.label; text: view.filterText }
     }
 
     // The groups, placed by KWin's ExpoLayout.
@@ -490,10 +491,10 @@ FocusScope {
         width: 180
         height: 30
         radius: 6
-        color: Qt.rgba(1, 1, 1, view.dropKey === "new" ? 0.2 : 0.06)
+        color: Look.alpha(Look.label, view.dropKey === "new" ? 0.2 : 0.06)
         border.width: view.dropKey === "new" ? 3 : 1
-        border.color: view.dropKey === "new" ? view.amber : Qt.rgba(1, 1, 1, 0.4)
-        Text { anchors.centerIn: parent; color: "white"; text: "New group" }
+        border.color: view.dropKey === "new" ? view.amber : Look.alpha(Look.label, 0.4)
+        Text { anchors.centerIn: parent; color: Look.label; text: "New group" }
     }
 
     // The window being dragged: it lifts, grows 3% and leans, and follows the
@@ -523,7 +524,7 @@ FocusScope {
         width: 320
         height: 40
         radius: 20
-        color: Qt.rgba(0.05, 0.07, 0.1, 0.92)
+        color: Look.alpha(Look.surface, 0.92)
         border.color: view.amber
         TextInput {
             id: nameInput
@@ -531,7 +532,7 @@ FocusScope {
             anchors.leftMargin: 16
             anchors.rightMargin: 16
             verticalAlignment: TextInput.AlignVCenter
-            color: "white"
+            color: Look.label
             selectByMouse: true
             // Only while naming: a hidden field must not keep the keyboard.
             enabled: view.renaming !== ""

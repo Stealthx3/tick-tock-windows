@@ -35,7 +35,8 @@ Item {
     // PLACEHOLDER sizes.
     readonly property real peek: Math.max(10, Math.round(height * 0.06))
     readonly property real labelHeight: label.implicitHeight + 6
-    readonly property color amber: "#FFB23F" // the artbook's attention amber (ed. 5.13, approved)
+    // The artbook's attention amber (ed. 5.13): the active theme's accent.
+    readonly property color amber: Look.accent
 
     signal clicked(var window, int button)
     signal pressAndHold(var window)
@@ -115,7 +116,7 @@ Item {
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
-        color: "white"
+        color: Look.label
         text: stack.windows.length > 1 ? stack.name + "  ·  " + stack.windows.length : stack.name
         MouseArea {
             anchors.fill: parent

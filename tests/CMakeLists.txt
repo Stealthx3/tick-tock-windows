@@ -57,7 +57,7 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND PYTHON3_EXECUTABLE AND Pl
             endif()
         endforeach()
     endif()
-    foreach(_case check ways deck pie custom fallback titlebar)
+    foreach(_case check ways deck pie custom fallback titlebar theme)
         add_test(NAME tick-tock-windows.e2e.${_case}
             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" ${_case}
                 $<TARGET_FILE:tick-tock-windows> $<TARGET_FILE:windows-fake-input>

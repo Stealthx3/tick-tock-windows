@@ -588,6 +588,40 @@ def measure_pie(window_id):
     check("no-leak", growth is not None and growth < 16 * 1024, str(growth))
 
 
+EMBER_ACCENT = "#ffb23f"  # tick-tock-themes' themes/ember
+BLUE_ACCENT = "#3fa9ff"  # a version 3 theme: Ember with a blue accent (theme-format.md)
+
+
+def case_theme():
+    """The overview's and the deck's colors come from the active theme and
+    follow it (tick-tock-themes' ActiveTheme)."""
+    ids = setup()
+    if not ids:
+        return
+    opened, view = open_overview("timepiece")
+    look = (view or {}).get("look", {})
+    check("themed", look.get("themed") is True, json.dumps(look))
+    check("ember-accent", look.get("accent") == EMBER_ACCENT, json.dumps(look))
+    close_overview()
+    folder = os.path.join(H, "blue-ember")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "theme.json"), "w") as f:
+        json.dump({"format": "org.ticktock.theme", "version": 3, "id": "org.example.blue-ember",
+                   "name": "Blue Ember", "colors": {"accent": BLUE_ACCENT}}, f)
+    m = mark()
+    run_action({"type": "probe.theme", "tag": "blue", "source": folder})
+    t = report_after("theme", m, lambda d: d.get("tag") == "blue")
+    check("source-switches", t is not None and t.get("accent") == BLUE_ACCENT, json.dumps(t))
+    opened, view = open_overview("timepiece")
+    look = (view or {}).get("look", {})
+    check("overview-follows-the-theme", look.get("accent") == BLUE_ACCENT, json.dumps(look))
+    close_overview()
+    run_action({"type": "probe.theme", "source": ""})
+    opened, view = open_overview("timepiece")
+    check("back-to-ember", (view or {}).get("look", {}).get("accent") == EMBER_ACCENT, json.dumps((view or {}).get("look")))
+    close_overview()
+
+
 def case_fallback():
     """Without Tick-Tock's QML modules the overview still works and reports the pie request."""
     ids = setup()
@@ -600,6 +634,8 @@ def case_fallback():
     d = report_after("window-pie-requested", m)
     check("pie-request-reported", d is not None and d.get("from") == "overview", json.dumps(d))
     check("no-pie", report_after("window-pie-opened", m, secs=0.5) is None)
+    look = (view or {}).get("look", {})
+    check("ember-colors-without-the-themes-module", look.get("themed") is False and look.get("accent") == EMBER_ACCENT, json.dumps(look))
     check("still-open", overview_open())
     check("esc-closes", close_overview())
 
