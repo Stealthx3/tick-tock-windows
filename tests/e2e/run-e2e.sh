@@ -79,6 +79,9 @@ RC
 # windows (the Alt+Tab deck) get no GPU buffers and KWin aborts without it.
 # TICKTOCK_TEST_QUICK_BACKEND= (empty) runs KWin with Qt's default instead.
 QUICK_BACKEND="${TICKTOCK_TEST_QUICK_BACKEND-software}"
+# The case "screens" runs on two virtual outputs side by side.
+OUTPUTS=""
+[ "$CASE" = screens ] && OUTPUTS="--output-count 2"
 if [ -n "$QUICK_BACKEND" ]; then export QT_QUICK_BACKEND="$QUICK_BACKEND"; fi
 # Mesa's software GL by default; TICKTOCK_TEST_SOFTWARE_GL=0 renders on the
 # machine's GPU (the Dell lab), as a real session does.
@@ -90,7 +93,7 @@ QML_IMPORT_PATH="$home/qml${QMLPATH:+:$QMLPATH}" QT_QPA_PLATFORM=wayland  \
 XDG_CONFIG_HOME="$home/config" XDG_CONFIG_DIRS="$home/kdedefaults:$home/session-xdg:/etc/xdg" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/runtime" \
 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 QT_FORCE_STDERR_LOGGING=1 \
 QT_LOGGING_RULES="qml.debug=true;js.debug=true;kwin_scripting.debug=true;kwin_tabbox.debug=true;org.ticktock.input.debug=true" \
-    timeout 170 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
+    timeout 170 dbus-run-session -- kwin_wayland --virtual --width 1280 --height 800 $OUTPUTS --no-lockscreen \
     --exit-with-session "$SRC/tests/e2e/driver.py" >"$home/kwin.log" 2>&1
 
 echo "--- result ($CASE)"; cat "$home/result" 2>/dev/null

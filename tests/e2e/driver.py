@@ -927,6 +927,68 @@ def ctx_dismiss():
         wait(lambda: not ctx_open(), 2)
 
 
+def case_screens():
+    """Two screens: each screen's overview shows its own windows, and a window
+    moves to the other screen by RunAction and by the pie's Other screen."""
+    ids = setup()
+    if not ids:
+        return
+    A, B = ids["Alpha one"], ids["Beta one"]
+    ws = by_id("s0")
+    screens = sorted({w["screen"] for w in ws.values()})
+    info("screens", json.dumps(screens), json.dumps({w["title"]: w["geometry"] for w in ws.values()}))
+    here = ws[B]["screen"]
+    m = mark()
+    run_action({"type": "window.to-screen", "window": B, "screen": "__other__"})
+    a = report_after("action", m, lambda d: d.get("type") == "window.to-screen")
+    check("unknown-screen-refused", a is not None and a.get("result") == "no-screen", json.dumps(a))
+    # The other output's name, from the overview's views: one per screen.
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    views = {}
+    def both():
+        for r in reports()[m:]:
+            if r["event"] == "overview-view":
+                views[r["data"]["screen"]] = r["data"]
+        return len(views) >= 2
+    wait(both, 5)
+    check("a-view-per-screen", len(views) == 2, json.dumps(sorted(views)))
+    others = [s for s in views if s != here]
+    check("windows-on-their-screen", len(others) == 1 and len(views[here]["cells"]) >= 2 and len(views[others[0]]["cells"]) == 0,
+          json.dumps({k: [c["windows"] for c in v["cells"]] for k, v in views.items()}))
+    close_overview()
+    if not others:
+        return
+    there = others[0]
+    m = mark()
+    run_action({"type": "window.to-screen", "window": B, "screen": there})
+    a = report_after("action", m, lambda d: d.get("type") == "window.to-screen")
+    check("to-screen", a is not None and a.get("result") == "ok" and wait(lambda: by_id("s1")[B]["screen"] == there, 2), json.dumps(a))
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    views = {}
+    wait(both, 5)
+    moved = views.get(there, {}).get("cells", [])
+    check("other-screen-shows-it", any(B in c["windows"] for c in moved) and not any(
+        B in c["windows"] for c in views.get(here, {}).get("cells", [])), json.dumps({k: [c["windows"] for c in v["cells"]] for k, v in views.items()}))
+    # The pie's Move to… > Other screen (one other screen: the slice moves it).
+    pie = pie_on(views.get(here), A)
+    if pie:
+        mm = choose(pie, "move-to", "other-screen")
+        a = report_after("action", mm, lambda d: d.get("type") == "window.to-screen")
+        target = pie["window"]  # the group's front window
+        check("pie-other-screen", a is not None and a.get("result") == "ok" and wait(lambda: by_id("s2")[target]["screen"] == there, 2), json.dumps(a))
+    else:
+        check("pie-other-screen", False, "no pie on Alpha one")
+    fake("key", KEY["esc"], "sleep", 200)
+    close_overview()
+    # The deck opens on two screens too, and still switches.
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 500, "keyup", KEY["alt"], "sleep", 400)
+    d = report_after("deck-groups", m, lambda d: len(d.get("groups", [])) > 0)
+    check("deck-on-two-screens", d is not None and len(d["groups"]) >= 2, json.dumps(d)[:200])
+
+
 def case_titlebar():
     """The title bar's window pie (context pies' host, opened by the title bar
     hook over org.ticktock.WindowPie): every slice reaches KWin through
