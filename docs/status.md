@@ -206,7 +206,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
   - the drop names itself "Join <group>", or "New group with <window>";
   - a name is edited on a plate under the mode switch, and a double-click on a custom group's name edits it;
   - the dragged window is the group's front window;
-  - the drop's slide-in animations (260 ms in the motion studies) are not drawn yet.
+  - the drop's slide-in: built (260 ms, see Overview motion below).
 - **Group with…** switches the overview to Custom mode; the next group picked is the one joined (PLACEHOLDER: no document says how the group is picked).
 - **Group with… and Ungroup from the title bar's pie:** built. The KWin script runs both from `RunAction`: Group with… switches to Custom mode, marks the window as waiting (`Shared.pendingGroupWith`, now shared by every screen's overview) and opens the overview (`ShowOverview("group-with")`), where the next group picked is joined, as from the overview's own pie; Esc drops the wait, and closing the overview too. Ungroup takes the window out of its custom group. e2e case `groupwith` (and `titlebar` for Group with…).
 - **Ungroup in the title bar's pie:** `org.ticktock.Windows.Grouped(s window) → b` (decided by the integration session, 2026-11-30). The KWin side mirrors the custom groups to the host (`SetCustomGroups`) on every change and on every doorbell; the host rings the doorbell once when it starts. Context pies' host reads `Grouped` before it builds the pie. e2e case `groupwith`.
@@ -223,6 +223,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 - A tile set's name: plate wov-tray names one "Research", but nothing says where the name comes from. PLACEHOLDER "Tile set".
 - App names: done. Group labels are the desktop entry's `Name`, which the host looks up (`AppNames`, asynchronous; KWin scripting has none). Until it answers, or for a window with no desktop entry, the desktop file id's last part stands in. e2e case `appnames`.
 - The overview has no key of its own besides Alt+Tab (PLACEHOLDER: none; users can bind "Tick-Tock Window Overview").
+- **Overview motion:** built as the motion studies write it (the maintainer's decision, 2026-12-01; to be tuned on the Dell). Every stack moves from where its windows were to its new place: 260 ms when windows regroup, 320 ms when a group spreads or closes again (the other groups shrinking into the row below), 380 ms when Ungrouped deals the stacks out into single cards. The names fade in over 160 ms once a stack settles, and the mode switch and names over 160 ms when the overview opens. `OverviewView.qml` (`regroupMs`, `spreadMs`, `dealMs`, `nameFadeMs`) and `GroupStack.qml` (`moveFrom`).
 - Speeds: the overview's timings run at the motion studies' authored speed (PLACEHOLDER factor 1) until the shell's speed setting reaches KWin effects.
 - From before: the placeholder names chosen at M0 (`TickTockWindows`, `TickTock::WindowsCore`/`WindowsHost`, `org.ticktock.windows`); the toolchain minimums.
 
