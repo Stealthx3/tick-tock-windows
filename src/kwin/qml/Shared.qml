@@ -28,7 +28,13 @@ QtObject {
     // (dialogs, panels, notifications and the like are left out), the way
     // KWin's own switchers choose them.
     function isShown(w) {
-        return w && w.normalWindow && !w.skipSwitcher && !w.deleted;
+        return w && w.normalWindow && !w.skipSwitcher && !w.deleted && !isKWinsOwn(w);
+    }
+    // KWin's own (internal) windows: the Alt+Tab bridge's input window, OSDs.
+    // KWin 6.8 marks them skipSwitcher; 6.6 LTS does not, so they would show
+    // as nameless groups. They have no client process and no window class.
+    function isKWinsOwn(w) {
+        return w.pid < 0 && w.resourceClass === "";
     }
 
     function shownWindows(screen, desktop) {
