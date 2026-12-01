@@ -54,12 +54,62 @@ QtObject {
         return w.desktopFileName || w.resourceClass || w.resourceName || "";
     }
 
-    // PLACEHOLDER: KWin scripting has no app name; the desktop file id's last
-    // part stands in until the overview reads the desktop entry's Name.
+    // The app's name, for group labels: the desktop entry's Name, which
+    // org.ticktock.Windows looks up (KWin scripting has none). Until it
+    // answers, or without it, the desktop file id's last part stands in.
+    property var appNames: ({})
+    property var askedNames: ({})
+    property var nameQueue: []
     function appName(w) {
         var id = appId(w);
+        if (appNames[id]) {
+            return appNames[id];
+        }
+        askName(id);
         var parts = id.split(".");
         return parts[parts.length - 1] || w.caption;
+    }
+    function askName(id) {
+        if (!id || askedNames[id]) {
+            return;
+        }
+        askedNames[id] = true;
+        nameQueue.push(id);
+        Qt.callLater(flushNames);
+    }
+    function flushNames() {
+        if (nameQueue.length === 0) {
+            return;
+        }
+        namesCall.arguments = [JSON.stringify(nameQueue)];
+        nameQueue = [];
+        namesCall.call(); // asynchronous: nothing waits on KWin's thread
+    }
+    property KWin.DBusCall namesCall: KWin.DBusCall {
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "AppNames"
+        onFinished: returnValue => {
+            var got = {};
+            try {
+                got = JSON.parse(returnValue[0] || "{}");
+            } catch (e) {
+            }
+            var merged = Object.assign({}, shared.appNames);
+            var added = false;
+            for (var k in got) {
+                if (merged[k] !== got[k]) {
+                    merged[k] = got[k];
+                    added = true;
+                }
+            }
+            if (added) {
+                shared.appNames = merged; // the overview and the deck regroup
+            }
+        }
+        // The host is not there (yet): ask again next time.
+        onFailed: shared.askedNames = ({})
     }
 
     function describe(w, rank) {

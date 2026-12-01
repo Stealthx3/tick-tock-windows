@@ -253,6 +253,7 @@ FocusScope {
     Connections {
         target: Shared
         function onGroupModeChanged() { view.refresh(); }
+        function onAppNamesChanged() { view.refresh(); }
         function onCustomGroupsChanged() { view.refresh(); }
     }
 
