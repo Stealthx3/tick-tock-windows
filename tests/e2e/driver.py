@@ -20,7 +20,7 @@ FAKE = os.environ["TT_FAKE"]
 TESTWIN = os.environ["TT_TESTWIN"]
 HOST = os.environ["TT_HOST"]
 
-KEY = {"esc": 1, "tab": 15, "q": 16, "enter": 28, "alt": 56, "space": 57, "shift": 42}
+KEY = {"meta": 125, "esc": 1, "tab": 15, "q": 16, "enter": 28, "alt": 56, "space": 57, "shift": 42}
 
 
 def out(line):
@@ -339,6 +339,12 @@ def case_ways():
     kwin_shortcut("Tick-Tock Window Overview")
     d = report_after("overview-opened", m)
     check("shortcut-opens-the-same", d is not None and d.get("source") == "shortcut" and group_sets(d["groups"]) == want, "")
+    close_overview()
+    # Its default key, Meta+Tab (decision 29/30, 2026-12-01).
+    m = mark()
+    fake("keydown", KEY["meta"], "sleep", 100, "key", KEY["tab"], "sleep", 100, "keyup", KEY["meta"], "sleep", 400)
+    d = report_after("overview-opened", m)
+    check("meta-tab-opens-the-same", d is not None and group_sets(d["groups"]) == want, json.dumps(d)[:200] if d else "")
     close_overview()
     m = mark()
     fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 700, "keyup", KEY["alt"], "sleep", 300)
