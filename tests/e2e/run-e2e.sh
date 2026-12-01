@@ -59,6 +59,13 @@ mkdir -p "$home/kdedefaults" "$home/session-xdg"
 printf '[TabBox]\nLayoutName=org.kde.breeze.desktop\n\n[org.kde.kdecoration2]\nlibrary=org.kde.breeze\ntheme=Breeze\n' >"$home/kdedefaults/kwinrc"
 marker='[$i]'
 [ "${TICKTOCK_TEST_TABBOX_IMMUTABLE:-1}" = 0 ] && marker=''
+# Meta+Tab is the overview's key (decision 29/30, 2026-12-01): KWin's own
+# "Walk Through Windows" defaults to Meta+Tab too and registers first, so it
+# keeps only Alt+Tab here, and Plasma's "Walk through activities" lets go of
+# Meta+Tab. kglobalaccel reads only the user's kglobalshortcutsrc (no XDG
+# cascade), so the session has to write these there (tick-tock-shell;
+# docs/status.md, Interface needs).
+printf '[kwin]\nWalk Through Windows=Alt+Tab,Meta+Tab\tAlt+Tab,Walk Through Windows\nWalk Through Windows (Reverse)=Alt+Shift+Tab,Meta+Shift+Tab\tAlt+Shift+Tab,Walk Through Windows (Reverse)\n\n[plasmashell]\nnext activity=none,Meta+Tab,Walk through activities\n' >"$home/config/kglobalshortcutsrc"
 # What the shell package sets (tick-tock-shell's session/xdg/kwinrc).
 cat >"$home/session-xdg/kwinrc" <<RC
 [Plugins]

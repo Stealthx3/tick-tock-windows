@@ -73,6 +73,22 @@ KWin.SceneEffect {
 
     TT.Reporter { id: reporter }
 
+    // Alt+Tab opens this overview and its cards flip here (rules 5.15 to
+    // 5.17): KWin's TabBox runs the keys, the TabBox package (src/kwin/deck)
+    // says when. The overview closes with it, unless a window pie opened from
+    // the flip is still up (decision 25); it then closes with the pie.
+    Connections {
+        target: TT.Shared
+        function onFlippingChanged() {
+            if (TT.Shared.flipping) {
+                TT.Shared.flipPieOpen = false;
+                effect.open("alttab");
+            } else if (!TT.Shared.flipPieOpen) {
+                effect.close();
+            }
+        }
+    }
+
     // One-way: actions KWin cannot run itself (New window starts the app
     // again), for org.ticktock.Windows. The reply is not waited for.
     KWin.DBusCall {
@@ -100,9 +116,11 @@ KWin.SceneEffect {
     KWin.ShortcutHandler {
         name: "Tick-Tock Window Overview"
         text: "Tick-Tock: window overview"
-        // PLACEHOLDER: no document gives the overview a key of its own
-        // besides Alt+Tab; users can bind one in System Settings.
-        sequence: ""
+        // Meta+Tab (the maintainer's decision 29/30, 2026-12-01; agreed with
+        // tick-tock-input, which only documents it). Plasma binds Meta+Tab to
+        // "Walk through activities"; the Tick-Tock session's shortcut defaults
+        // unbind that (tick-tock-shell).
+        sequence: "Meta+Tab"
         onActivated: effect.visible ? effect.close() : takeSource.call()
     }
 

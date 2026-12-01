@@ -8,7 +8,7 @@ Brief: Prompt 10 of `tick-tock-shell/docs/handoff/starting-prompts.md`.
 |---|---|
 | 1. Check first: a QML scene effect from KWin's Overview QML, group modes over libtaskmanager, KWin's tiles as one unit | Done (#3, merged). Reported below. |
 | 2. The window overview: every way in, group modes, spread a group, a window pie on a window | Done, with Custom mode's drag to regroup (`m5-custom-drag`). |
-| 3. The Alt+Tab deck (TabBox package) | Done: flips one card at a time, switches windows, Q closes, Space opens the window pie. |
+| 3. The Alt+Tab deck (TabBox package) | Done, rebuilt inside the overview (2026-12-01): Alt+Tab opens the overview and the cards flip there; switches windows, Q closes, Space opens the window pie. |
 | 4. The window pie from context pies' model, run against KWin | Done inside the overview and the deck (maintainer decision below), with the categories (maintainer decision 2026-11-30): Maximize holds Fullscreen and No border; Keep on top, Keep below; Tile right and left, their quarters; Close, Force close; New window, Shortcut… and Window rules; Minimize stays plain. Outside the overview, the pie belongs to context pies' title bar hook for now (Interface needs). |
 | 5. Screen-edge tiling | kwinrc lines in tick-tock-shell#23 (approved). The pie's tile slices point the way the edges tile (tested). |
 
@@ -29,7 +29,7 @@ On the Dell, the deck works with Qt Quick's GPU renderer, so the lab's `QT_QUICK
 The cases (`tests/e2e/driver.py`):
 
 - **`ways`: every way in opens the same overview.** `ShowOverview("timepiece")`, `ShowOverview("home")`, the effect's own shortcut and Alt+Tab all show the same groups. `OverviewOpen` follows it, and every change emits `PropertiesChanged`. The four-finger swipe cannot be faked in a nested session (Linux machine checklist).
-- **`deck`: the Alt+Tab deck switches windows.** One Tab switches to the previous window, two cross into another group, Space opens the window pie on the raised card and its slice acts, Q closes the raised window.
+- **`deck`: Alt+Tab opens the overview, flips the cards inside it and switches windows.** The overview opens with source `alttab` and raises the selected window's card in its own groups, then closes when Alt is let go. One Tab switches to the previous window, two cross into another group. Space opens the window pie on the raised card, the pie stays in the overview, and its slice acts. Q closes the raised window.
 - **`pie`: the window pie's slices act on the window, inside the overview.**
   - Eight slices clockwise from the top in the artbook's order. Tile right at 3 o'clock and Tile left at 9 tile the right and left halves, as the edges do.
   - Maximize, Keep on top (a flip: the pie stays open), Minimize, New window (the app starts again), and Close pulled past the rim all act. The overview stays open.
@@ -84,7 +84,20 @@ In the lab guest, in a headless nested KWin, on Arch with Plasma 6.8.3 and Ubunt
 - **KWin does not restore a set:** with both minimized, activating one leaves the other minimized. Nothing in KWin's tiles raises the others.
 - **The overview does it:** picking a tile set brings each of its windows back and raises it, in stacking order, then activates the front one (`restoreTileSet`). Measured: both come back, the chosen one active.
 
-### The Alt+Tab deck as a window switcher (TabBox) package: works
+### Alt+Tab inside the overview (2026-12-01)
+
+The maintainer: "The deck flip animation is supposed to happen *within* the window overview space." Artbook rule 5.15 says the same: Alt+Tab opens the same overview. The separate full-screen deck (`DeckView.qml`) is gone, and so is the long-Alt+Tab glide idea.
+
+- **KWin's TabBox still runs the keys:** Alt held, Tab and Shift+Tab, the quick tap that switches without showing anything (decision 26), and switching when Alt is let go. KWin calls its TabBox input filter before the effects filter, so while Alt is held the keys go to the TabBox, not to the overview.
+- **`src/kwin/deck` is now a bridge.** It draws nothing; it is still selected with `[TabBox] LayoutName=ticktock-deck`.
+  - It sets `Shared.flipping`, `flipOrder` and `flipSelected`. The overview effect opens on them (source `alttab`) and raises the selected window's card in its own groups, ordered by KWin's Alt+Tab order. The overview closes with the TabBox.
+  - Its invisible full-screen window takes the keys KWin hands on: Q closes the raised window, and Space opens its window pie in the overview (`Shared.flipPie`).
+- **Ending the flip from the overview:** the overview ends the flip through `Shared.flipChoose`, which calls the TabBox model's `activate(index)`: KWin activates that window and closes the TabBox.
+  - A click on a group switches to its raised (or front) window; a right-click opens that window's pie. Clicks reach the overview because KWin's effects filter comes before its internal-window filter.
+  - After Space, the flip ends on the raised window, as letting go of Alt would (decision 25). The pie stays in the overview with the keyboard and the pointer, and the overview closes with the pie.
+- No compiled code: KWin's own way for an effect to replace the TabBox (`EffectsHandler::refTabBox`) is C++ only.
+
+### The Alt+Tab deck as a window switcher (TabBox) package: works (superseded above)
 
 - `src/kwin/deck` (`KWin/WindowSwitcher`, selected with `[TabBox] LayoutName=ticktock-deck`) draws the overview's groups with the same QML components (`GroupStack`) and KWin's own Alt+Tab order. KWin moves the selection on Tab and Shift+Tab, and switches on releasing Alt.
 - **Q and Space reach the deck:** KWin hands keys it does not use to the switcher's window while Alt is held (`TabBox::keyPress`, `grabbedKeyEvent`). Two conditions:
@@ -199,9 +212,9 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 
 ## Open points
 
-- **The deck's pie after Alt is let go:** the pie stays open for the pointer (a right-click closes it, rule 1.12). The keyboard goes to the window KWin activates on release, because the deck's window bypasses the window manager and cannot take the focus back. While Alt is held, every key reaches the pie. PLACEHOLDER behaviour: no document says what letting go of Alt does to an open pie.
+- **The deck's pie after Alt is let go:** the pie stays open for the pointer (a right-click closes it, rule 1.12). The keyboard goes to the window KWin activates on release, because the deck's window bypasses the window manager and cannot take the focus back. While Alt is held, every key reaches the pie. Kept as built (the maintainer's decision 25, 2026-12-01).
 - **A child slice pointing back at its parent node** (Force close, straight above the Close category's node): fixed in the pie engine (decision 32; tick-tock-pie-engine#34, main ac3e412). The Back slice was dropped ("remove the back option for now"), and such a slice is offset so that it starts at the back direction: Force close's centre is now at 45°. Tested here: e2e case `pie` pulls straight along its centre line, and the window's process ends.
-- **Custom mode (PLACEHOLDER look and wording):**
+- **Custom mode (PLACEHOLDER look and wording, kept until the artbook draws them: decision 31, 2026-12-01):**
   - the empty slot is an outlined "New group" card at the bottom centre;
   - the drop names itself "Join <group>", or "New group with <window>";
   - a name is edited on a plate under the mode switch, and a double-click on a custom group's name edits it;
@@ -210,10 +223,9 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 - **Group with…** switches the overview to Custom mode; the next group picked is the one joined (PLACEHOLDER: no document says how the group is picked).
 - **Group with… and Ungroup from the title bar's pie:** built. The KWin script runs both from `RunAction`: Group with… switches to Custom mode, marks the window as waiting (`Shared.pendingGroupWith`, now shared by every screen's overview) and opens the overview (`ShowOverview("group-with")`), where the next group picked is joined, as from the overview's own pie; Esc drops the wait, and closing the overview too. Ungroup takes the window out of its custom group. e2e case `groupwith` (and `titlebar` for Group with…).
 - **Ungroup in the title bar's pie:** `org.ticktock.Windows.Grouped(s window) → b` (decided by the integration session, 2026-11-30). The KWin side mirrors the custom groups to the host (`SetCustomGroups`) on every change and on every doorbell; the host rings the doorbell once when it starts. Context pies' host reads `Grouped` before it builds the pie. e2e case `groupwith`.
-- **Alt+Tab quick tap and Shift+Tab** (case study p. 54; plan section 10): today KWin's own TabBox behaviour.
+- **Alt+Tab quick tap and Shift+Tab** (case study p. 54; plan section 10): KWin's own TabBox behaviour, kept (the maintainer's decision 26, 2026-12-01).
   - A quick Alt+Tab switches to the previous window, and the deck shows only if Alt is held past KWin's delay.
   - Shift+Tab flips backward, as plate wov-alttab's input line says.
-  - Whether the quick tap should skip the deck entirely is open.
 - **Card-flip timing:** built (the maintainer's decision, 2026-12-01; to be tuned on the Dell). 60 ms rise and 60 ms drop authored, overlapping by 40 ms: the drop starts at once and the rise 20 ms later, so the previous card drops first, also across groups.
 - Group modes (PLACEHOLDER interpretations, plan section 10 "Default group mode and set of modes"):
   - By app is the default.
@@ -222,7 +234,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
   - Custom mode leaves windows nobody grouped on their own.
 - A tile set's name: named by its apps, most recent first, each once (the maintainer's decision, 2026-12-01), for example "Notes + Files". PLACEHOLDER separator " + ".
 - App names: done. Group labels are the desktop entry's `Name`, which the host looks up (`AppNames`, asynchronous; KWin scripting has none). Until it answers, or for a window with no desktop entry, the desktop file id's last part stands in. e2e case `appnames`.
-- The overview has no key of its own besides Alt+Tab (PLACEHOLDER: none; users can bind "Tick-Tock Window Overview").
+- **Meta+Tab** opens the overview: the default key of "Tick-Tock Window Overview" (decision 29/30, 2026-12-01; agreed with tick-tock-input, whose matrix documents it). Two other bindings hold Meta+Tab first and must let go of it (see Interface needs). e2e case `ways`.
 - **Overview motion:** built as the motion studies write it (the maintainer's decision, 2026-12-01; to be tuned on the Dell). Every stack moves from where its windows were to its new place: 260 ms when windows regroup, 320 ms when a group spreads or closes again (the other groups shrinking into the row below), 380 ms when Ungrouped deals the stacks out into single cards. The names fade in over 160 ms once a stack settles, and the mode switch and names over 160 ms when the overview opens. `OverviewView.qml` (`regroupMs`, `spreadMs`, `dealMs`, `nameFadeMs`) and `GroupStack.qml` (`moveFrom`).
 - **Speeds:** the overview and the card flip run at the shell's speed settings in `~/.config/ticktockrc`, following tick-tock-themes' `docs/settings-conventions.md`:
   - `[Animation] AllEffects` is shared and owned by themes; this project reads it and never writes it.
@@ -236,6 +248,10 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 
 ## Interface needs
 
+- **Meta+Tab for the overview (tick-tock-shell's session setup; done in shell#34, which writes these on the first Tick-Tock login):** KWin's own "Walk Through Windows" defaults to Meta+Tab as well as Alt+Tab, and registers before our effect, so Meta+Tab opens the deck. Plasma's "Walk through activities" (plasmashell) also takes Meta+Tab. kglobalaccel reads only the user's `~/.config/kglobalshortcutsrc` (an XDG `session/xdg` copy is ignored, tried in the lab), so the session must write these entries there, for example on first login or with a kconf_update script. The e2e harness (`tests/e2e/run-e2e.sh`) writes exactly these lines:
+  - `[kwin] Walk Through Windows=Alt+Tab,Meta+Tab\tAlt+Tab,Walk Through Windows`
+  - `[kwin] Walk Through Windows (Reverse)=Alt+Shift+Tab,Meta+Shift+Tab\tAlt+Shift+Tab,Walk Through Windows (Reverse)`
+  - `[plasmashell] next activity=none,Meta+Tab,Walk through activities`
 
 - **From tick-tock-shell:** the kwinrc lines above in the shell package; `tick-tock-windows` started with the session.
 - **From tick-tock-timepiece and tick-tock-home-search:** call `ShowOverview` (routed by the integration session).

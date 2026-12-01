@@ -255,7 +255,8 @@ FocusScope {
         remember(Shared.groupMode === "ungrouped" && lastMode !== "" && lastMode !== "ungrouped" ? dealMs : regroupMs);
         lastMode = Shared.groupMode;
         windows = Shared.shownWindows(screen, KWin.Workspace.currentDesktop);
-        groups = Shared.groups(windows);
+        // While Alt+Tab flips, groups and cards follow KWin's Alt+Tab order.
+        groups = Shared.groups(windows, Shared.groupMode, Shared.flipping ? Shared.flipRank : undefined);
         if (spreadKey !== "" && !spreadGroup) {
             spreadKey = "";
         }
@@ -347,7 +348,7 @@ FocusScope {
             modes.push({ mode: it.mode, rect: [Math.round(q.x), Math.round(q.y), Math.round(it.width), Math.round(it.height)] });
         }
         var slot = newSlot.mapToGlobal(0, 0);
-        return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey, speed: speed,
+        return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey, speed: speed, flipping: Shared.flipping, raised: Shared.flipping ? Shared.flipSelected : "",
                  groups: groups.length, cells: cells, modes: modes,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
                  renaming: renaming, pendingGroupWith: Shared.pendingGroupWith,
@@ -401,6 +402,78 @@ FocusScope {
         function onGroupModeChanged() { view.refresh(); }
         function onAppNamesChanged() { view.refresh(); }
         function onCustomGroupsChanged() { view.refresh(); }
+
+        // Alt+Tab inside the overview (rules 5.15 to 5.17): the TabBox
+        // package (src/kwin/deck) holds the keys and the pointer while Alt is
+        // held and passes on what matters here.
+        function onFlippingChanged() {
+            if (Shared.flipping) {
+                view.spreadKey = "";
+                view.filterText = "";
+            }
+            view.refresh();
+        }
+        function onFlipOrderChanged() {
+            if (Shared.flipping) {
+                view.refresh();
+            }
+        }
+        // Space: the raised card's window pie. The flip then ends on that
+        // window, as letting go of Alt would (decision 25), and the pie stays
+        // here with the keys and the pointer.
+        function onFlipPie(id) { view.flipPieOn(id); }
+        // A click that reached the TabBox package's window instead.
+        function onFlipClick(position, button) {
+            var p = view.mapFromGlobal(position.x, position.y);
+            var kids = groupLayout.children;
+            for (var i = 0; i < kids.length; ++i) {
+                var st = kids[i].contentItem;
+                if (!st || !st.windows || st.windows.length === 0) {
+                    continue;
+                }
+                var q = st.mapFromItem(view, p.x, p.y);
+                if (q.x < 0 || q.y < 0 || q.x > st.width || q.y > st.height) {
+                    continue;
+                }
+                view.flipClicked(st.windows.map(Actions.idOf), button);
+                return;
+            }
+        }
+    }
+    // A click on a group while Alt+Tab is up: a left click switches to its
+    // raised (or front) window, a right click opens that window's pie.
+    function flipClicked(ids, button) {
+        var id = ids.indexOf(Shared.flipSelected) >= 0 ? Shared.flipSelected : ids[0];
+        if (button === Qt.RightButton) {
+            flipPieOn(id);
+        } else {
+            Shared.flipChoose(id);
+        }
+    }
+    function flipPieOn(id) {
+        var w = windowById(id);
+        var st = stackOf(id);
+        if (!w || !st) {
+            return;
+        }
+        var at = st.mapToItem(view, st.width / 2, st.height / 2);
+        Shared.flipPieOpen = true;
+        if (!pieLayer.open(w, at)) {
+            Shared.flipPieOpen = false; // no pie here: reported instead
+            windowPieRequested(w, at);
+        }
+        Shared.flipChoose(id);
+    }
+    // The stack (a GroupStack) holding a window, or null.
+    function stackOf(id) {
+        var kids = groupLayout.children;
+        for (var i = 0; i < kids.length; ++i) {
+            var st = kids[i].contentItem;
+            if (st && st.windows && st.windows.map(Actions.idOf).indexOf(id) >= 0) {
+                return st;
+            }
+        }
+        return null;
     }
 
     Keys.onPressed: event => {
@@ -525,7 +598,10 @@ FocusScope {
                     windows: cell.members
                     name: cell.modelData.name
                     kind: cell.modelData.kind
-                    aimed: view.aimedKey === objectName
+                    aimed: !Shared.flipping && view.aimedKey === objectName
+                    raisedId: Shared.flipping ? Shared.flipSelected : ""
+                    // The card flip runs at its own speed setting (CardFlipSpeed).
+                    flipSpeed: Shared.speeds.cardFlip
                     dimmed: !view.matches(cell.modelData)
                     speed: view.speed
                     origin: Qt.point(groupLayout.x + cell.x, groupLayout.y + cell.y)
@@ -537,7 +613,10 @@ FocusScope {
                     // PLACEHOLDER wording: the plate shows a name for the drop.
                     dropText: cell.modelData.kind === "custom" ? "Join " + cell.modelData.name : "New group with " + cell.modelData.name
                     onClicked: (window, button) => {
-                        if (button === Qt.RightButton) {
+                        if (Shared.flipping) {
+                            // While Alt+Tab is up the flip ends on the window.
+                            view.flipClicked(windows.map(Actions.idOf), button);
+                        } else if (button === Qt.RightButton) {
                             view.openWindowPie(window, mapToItem(view, width / 2, height / 2));
                         } else {
                             view.pickGroup(cell.modelData);
@@ -734,6 +813,12 @@ FocusScope {
         onRan: (action, result) => view.pieEvent("action", { type: action.type, window: action.window, side: action.side || "", checked: action.checked, result: result, from: "overview" })
         onClosed: {
             view.pieEvent("window-pie-closed", { longestGap: Math.round(view.longestGap) });
+            if (Shared.flipPieOpen) {
+                // A pie from Alt+Tab: the overview goes with it.
+                Shared.flipPieOpen = false;
+                view.done();
+                return;
+            }
             view.forceActiveFocus();
             view.refresh();
         }
