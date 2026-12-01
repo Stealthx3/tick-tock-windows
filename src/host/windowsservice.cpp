@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "windowsservice.h"
+#include "windowssettings.h"
+
+#include <algorithm>
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -143,6 +146,29 @@ bool WindowsService::Grouped(const QString &window) const
         id = QLatin1Char('{') + id + QLatin1Char('}');
     }
     return m_customGroups.contains(id) || m_customGroups.contains(window);
+}
+
+QString WindowsService::Speeds() const
+{
+    // tick-tock-themes' docs/settings-conventions.md: [Animation] AllEffects,
+    // overridden per effect in [Windows]: off 0, faster 0.5, fast 0.75,
+    // standard 1, slow 1.5, slower 2 times Standard. Standard is the
+    // half-speed look, twice the motion studies' authored timings (the
+    // maintainer, 2026-12-01: "keep today's feel").
+    static constexpr double Steps[] = {0, 0.5, 0.75, 1, 1.5, 2};
+    static constexpr double StandardOnAuthored = 2;
+    auto *settings = WindowsSettings::self();
+    settings->config()->reparseConfiguration(); // the settings app writes the file
+    settings->load();
+    const int all = std::clamp(settings->allEffects(), 0, 5);
+    // Per effect: 0 is "all" (also an absent key), 1 to 6 the steps.
+    const auto factor = [all](int own) {
+        const int step = own <= 0 || own > 6 ? all : own - 1;
+        return Steps[step] * StandardOnAuthored;
+    };
+    const QJsonObject out{{QStringLiteral("overview"), factor(settings->overviewSpeed())},
+                          {QStringLiteral("cardFlip"), factor(settings->cardFlipSpeed())}};
+    return QString::fromUtf8(QJsonDocument(out).toJson(QJsonDocument::Compact));
 }
 
 void WindowsService::SetCustomGroups(const QString &groupsJson)

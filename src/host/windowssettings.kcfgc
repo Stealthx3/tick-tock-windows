@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: Tick-Tock contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+File=windowssettings.kcfg
+ClassName=WindowsSettings
+Singleton=true
+Mutators=true
+GlobalEnums=false

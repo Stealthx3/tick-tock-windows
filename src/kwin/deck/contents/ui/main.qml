@@ -60,6 +60,8 @@ KWin.TabBoxSwitcher {
             focus: true
             sourceComponent: TT.DeckView {
                 focus: true
+                speed: TT.Shared.speeds.cardFlip // the Alt+Tab card flip speed setting
+                Component.onCompleted: TT.Shared.fetchSpeeds()
                 onPieOpenChanged: tabBox.pieOpen = pieOpen // the DeckView's
                 onGroupsChanged: reporter.send("deck-groups", { groups: groups.map(function (g) { return { kind: g.kind, name: g.name, windows: g.windows }; }) })
                 onPieEvent: (event, data) => reporter.send(event, data)

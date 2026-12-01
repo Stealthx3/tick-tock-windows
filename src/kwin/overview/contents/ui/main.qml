@@ -18,9 +18,8 @@ KWin.SceneEffect {
     id: effect
 
     property string source: ""
-    // KWin's own Overview runs every timing at the configured animation
-    // speed; PLACEHOLDER 1 until the shell's speed setting reaches effects.
-    property real speed: 1
+    // The Window overview speed setting (Shared.speeds).
+    readonly property real speed: TT.Shared.speeds.overview
 
     delegate: TT.OverviewView {
         effect: KWin.SceneView.effect
@@ -37,6 +36,7 @@ KWin.SceneEffect {
             return;
         }
         source = way;
+        TT.Shared.fetchSpeeds();
         visible = true;
         reporter.send("overview-opened", {
             source: way,

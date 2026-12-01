@@ -113,9 +113,23 @@ Item {
             z: front ? 100 : 50 - index
             transformOrigin: Item.BottomLeft
 
-            // Motion studies (alttab): 60 ms to rise, 60 ms to drop (authored).
-            Behavior on y { NumberAnimation { duration: 60 * stack.speed; easing.type: Easing.OutCubic } }
-            Behavior on rotation { NumberAnimation { duration: 60 * stack.speed } }
+            // Motion studies (alttab) and the decision log: 60 ms to rise and
+            // 60 ms to drop, overlapping by 40 ms (authored; the maintainer's
+            // decision of 2026-12-01 to build it). The drop starts at once and
+            // the rise 20 ms later, so the previous card drops first.
+            readonly property real riseDelay: raised ? 20 * stack.speed : 0
+            Behavior on y {
+                SequentialAnimation {
+                    PauseAnimation { duration: card.riseDelay }
+                    NumberAnimation { duration: 60 * stack.speed; easing.type: Easing.OutCubic }
+                }
+            }
+            Behavior on rotation {
+                SequentialAnimation {
+                    PauseAnimation { duration: card.riseDelay }
+                    NumberAnimation { duration: 60 * stack.speed }
+                }
+            }
 
             KWin.WindowThumbnail {
                 anchors.fill: parent
