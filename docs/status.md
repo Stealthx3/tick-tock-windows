@@ -200,7 +200,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 ## Open points
 
 - **The deck's pie after Alt is let go:** the pie stays open for the pointer (a right-click closes it, rule 1.12). The keyboard goes to the window KWin activates on release, because the deck's window bypasses the window manager and cannot take the focus back. While Alt is held, every key reaches the pie. PLACEHOLDER behaviour: no document says what letting go of Alt does to an open pie.
-- **A child slice pointing back at its parent node** (Force close, straight above the Close category's node) is hard to press on: the press lands on the parent node. The test starts the pull at the side of the sector. For the pie engine and context pies to look at, not decided here.
+- **A child slice pointing back at its parent node** (Force close, straight above the Close category's node): fixed in the pie engine (decision 32; tick-tock-pie-engine#34, main ac3e412). The Back slice was dropped ("remove the back option for now"), and such a slice is offset so that it starts at the back direction: Force close's centre is now at 45°. Tested here: e2e case `pie` pulls straight along its centre line, and the window's process ends.
 - **Custom mode (PLACEHOLDER look and wording):**
   - the empty slot is an outlined "New group" card at the bottom centre;
   - the drop names itself "Join <group>", or "New group with <window>";
