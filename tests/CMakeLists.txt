@@ -57,7 +57,19 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND PYTHON3_EXECUTABLE AND Pl
             endif()
         endforeach()
     endif()
-    foreach(_case check ways deck pie custom fallback titlebar theme zoom groupwith appnames)
+    # One test per case_<name> in driver.py, so adding a case needs no edit
+    # here (parallel pull requests used to collide on one list).
+    # input_probe is a diagnostic, run by hand.
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/e2e/driver.py" _case_defs REGEX "^def case_[a-z0-9_]+\\(")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/e2e/driver.py")
+    set(_cases "")
+    foreach(_def IN LISTS _case_defs)
+        string(REGEX REPLACE "^def case_([a-z0-9_]+)\\(.*" "\\1" _case "${_def}")
+        if(NOT _case STREQUAL "input_probe")
+            list(APPEND _cases "${_case}")
+        endif()
+    endforeach()
+    foreach(_case IN LISTS _cases)
         add_test(NAME tick-tock-windows.e2e.${_case}
             COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/e2e/run-e2e.sh" ${_case}
                 $<TARGET_FILE:tick-tock-windows> $<TARGET_FILE:windows-fake-input>
