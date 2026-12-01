@@ -609,6 +609,57 @@ def case_zoom():
     check("deck-pie-key", pie is not None and pie.get("zoomKey") == "window" and abs(pie.get("zoom", 0) - 1.4) < 0.01,
           json.dumps({k: (pie or {}).get(k) for k in ("zoomKey", "zoom")}))
 
+def case_groupwith():
+    """Group with… and Ungroup as the title bar's window pie sends them
+    (RunAction, through context pies' host): Group with… opens the overview in
+    Custom mode, and the next group picked is the one joined."""
+    ids = setup()
+    if not ids:
+        return
+    A, B = ids["Alpha one"], ids["Beta one"]
+    m = mark()
+    run_action({"type": "window.group-with", "window": A})
+    a = report_after("action", m, lambda d: d.get("type") == "window.group-with")
+    check("group-with-runs", a is not None and a.get("result") == "ok", json.dumps(a))
+    opened = report_after("overview-opened", m)
+    check("opens-the-overview", opened is not None and opened.get("source") == "group-with", json.dumps(opened)[:200])
+    view = report_after("overview-view", m, lambda d: d.get("pendingGroupWith") == A and len(d.get("cells", [])) > 0)
+    check("in-custom-mode-waiting", view is not None and view.get("mode") == "custom", json.dumps(view)[:300])
+    target = cell_with(view, B)
+    if not target:
+        check("joins-the-picked-group", False, "no cell with Beta one")
+        return
+    m2 = mark()
+    x, y = centre(target["rect"])
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 400)
+    g = report_after("grouped", m2)
+    after = report_after("overview-view", m2, lambda d: d.get("pendingGroupWith") == "" and any(
+        sorted(c["windows"]) == sorted([A, B]) for c in d.get("cells", [])))
+    check("joins-the-picked-group", g is not None and g.get("window") == A and after is not None, json.dumps(g))
+    close_overview()
+    # Ungroup takes the window out of its custom group again.
+    m = mark()
+    run_action({"type": "window.ungroup", "window": A})
+    a = report_after("action", m, lambda d: d.get("type") == "window.ungroup")
+    opened, view = open_overview("timepiece")
+    alone = view is not None and any(c["windows"] == [A] for c in view.get("cells", [])) and not any(
+        A in c["windows"] and B in c["windows"] for c in view.get("cells", []))
+    check("ungroup", a is not None and a.get("result") == "ok" and alone, json.dumps(view)[:400] if view else "")
+    close_overview()
+    # Esc drops a waiting Group with… first; the overview stays open.
+    m = mark()
+    run_action({"type": "window.group-with", "window": A})
+    report_after("overview-view", m, lambda d: d.get("pendingGroupWith") == A)
+    m2 = mark()
+    fake("key", KEY["esc"], "sleep", 400)
+    v = report_after("overview-view", m2, lambda d: d.get("pendingGroupWith") == "")
+    check("esc-drops-the-wait", v is not None and overview_open(), "")
+    close_overview()
+    m = mark()
+    run_action({"type": "window.group-with", "window": "{no-such-window}"})
+    a = report_after("action", m, lambda d: d.get("type") == "window.group-with")
+    check("unknown-window-refused", a is not None and a.get("result") == "no-window" and not overview_open(), json.dumps(a))
+
 EMBER_ACCENT = "#ffb23f"  # tick-tock-themes' themes/ember
 BLUE_ACCENT = "#3fa9ff"  # a version 3 theme: Ember with a blue accent (theme-format.md)
 
@@ -980,6 +1031,16 @@ def case_titlebar():
     a = action(m, "window.to-new-desktop")
     check("new-desktop", a is not None and wait(lambda: len(probe("nd2")["desktops"]) == before + 1, 2), json.dumps(a))
     ctx_dismiss()
+    # Group with… opens the overview in Custom mode, waiting for the group.
+    A2 = ids["Alpha two"]
+    opened("gw", A2)
+    m = ctx_choose("Move to\u2026", "Group with\u2026")
+    a = action(m, "window.group-with")
+    v = report_after("overview-view", m, lambda d: d.get("pendingGroupWith") == A2)
+    check("group-with", a is not None and v is not None and v.get("mode") == "custom", json.dumps(a))
+    ctx_dismiss()
+    fake("key", KEY["esc"], "sleep", 300)
+    close_overview()
 
 
 def main():

@@ -55,6 +55,7 @@ KWin.SceneEffect {
             return;
         }
         visible = false;
+        TT.Shared.pendingGroupWith = ""; // a Group with… left unpicked
         reporter.send("overview-closed", { source: source });
     }
 

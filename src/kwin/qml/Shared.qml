@@ -19,6 +19,10 @@ QtObject {
     property string groupMode: Grouping.defaultMode
     // Custom mode: window id -> group name.
     property var customGroups: ({})
+    // Group with…: the window (id) waiting for the group it joins; the next
+    // group picked in the overview is the target. Set from the overview's own
+    // window pie or, through the KWin script, from the title bar's.
+    property string pendingGroupWith: ""
 
     // Windows the overview and the deck show: application windows only
     // (dialogs, panels, notifications and the like are left out), the way

@@ -111,10 +111,6 @@ FocusScope {
         Qt.callLater(view.forceActiveFocus);
     }
 
-    // Group with… (window pie, Move to…): the window waiting for the group it
-    // joins; the next group picked is the target.
-    property string pendingGroupWith: ""
-
     function openWindowPie(window, position) {
         if (!pieLayer.open(window, position)) {
             windowPieRequested(window, position);
@@ -159,9 +155,9 @@ FocusScope {
     }
 
     function pickGroup(group) {
-        if (pendingGroupWith !== "") {
-            var joining = pendingGroupWith;
-            pendingGroupWith = "";
+        if (Shared.pendingGroupWith !== "") {
+            var joining = Shared.pendingGroupWith;
+            Shared.pendingGroupWith = "";
             Shared.regroup(joining, group.key, windows);
             pieEvent("grouped", { window: joining, target: group.key });
             return;
@@ -215,7 +211,7 @@ FocusScope {
         return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey,
                  groups: groups.length, cells: cells, modes: modes,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
-                 renaming: renaming,
+                 renaming: renaming, pendingGroupWith: Shared.pendingGroupWith,
                  look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
     }
     Timer {
@@ -225,6 +221,10 @@ FocusScope {
     }
     onGroupsChanged: settle.restart()
     onSpreadKeyChanged: settle.restart()
+    Connections {
+        target: Shared
+        function onPendingGroupWithChanged() { settle.restart(); }
+    }
 
     // Stall probe (docs/status.md, "The window pie inside KWin"): a 10 ms
     // timer on KWin's thread; the longest gap between its ticks shows whether
@@ -258,8 +258,8 @@ FocusScope {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            if (pendingGroupWith !== "") {
-                pendingGroupWith = "";
+            if (Shared.pendingGroupWith !== "") {
+                Shared.pendingGroupWith = "";
             } else if (filterText !== "") {
                 filterText = "";
             } else if (spreadKey !== "") {
@@ -578,8 +578,8 @@ FocusScope {
         }
         onGroupWith: window => {
             view.setMode("custom");
-            view.pendingGroupWith = Actions.idOf(window);
-            view.pieEvent("group-with", { window: view.pendingGroupWith });
+            Shared.pendingGroupWith = Actions.idOf(window);
+            view.pieEvent("group-with", { window: Shared.pendingGroupWith });
         }
         onUngroup: window => {
             Shared.ungroup(Actions.idOf(window));
