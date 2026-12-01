@@ -541,15 +541,10 @@ def case_pie():
         pie = report_after("window-pie-opened", mm, lambda d: d.get("level", 1) >= 2, secs=2) or pie
         sl = slice_of(pie, "force-close")
         # Force close points back at the parent node (the Close category sits
-        # at 6 o'clock), so start the pull at the side of its sector, clear of
-        # the parent, and pull outward along that line.
-        import math
-        cx, cy = pie["center"]
-        a = math.radians(sl["angle"] + 18)
-        r0 = math.hypot(sl["point"][0] - cx, sl["point"][1] - cy)
-        r1 = math.hypot(sl["rim"][0] - cx, sl["rim"][1] - cy)
-        p0 = (round(cx + r0 * math.sin(a)), round(cy - r0 * math.cos(a)))
-        p1 = (round(cx + r1 * math.sin(a)), round(cy - r1 * math.cos(a)))
+        # at 6 o'clock). The pie engine now offsets such a slice so that it
+        # starts at the back direction (tick-tock-pie-engine#34, decision 32);
+        # the pull goes straight along its own centre line.
+        p0, p1 = sl["point"], sl["rim"]
         fake("move", p0[0], p0[1], "sleep", 150, "down", "left", "sleep", 100,
              "move", (p0[0] + p1[0]) // 2, (p0[1] + p1[1]) // 2, "sleep", 100,
              "move", p1[0], p1[1], "sleep", 200, "up", "left", "sleep", 500)
