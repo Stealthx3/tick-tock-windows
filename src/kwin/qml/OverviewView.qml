@@ -31,7 +31,9 @@ FocusScope {
     property var windows: []
     property var groups: []
     property string spreadKey: ""
-    property int aimedIndex: 0
+    // The aimed cell (keyboard): its objectName, "group:<key>" or, in a
+    // spread, "window:<id>". Empty: none yet (the first one in reading order).
+    property string aimedKey: ""
     property string filterText: ""
 
     readonly property color amber: Look.accent // the active theme's accent
@@ -117,13 +119,92 @@ FocusScope {
         }
     }
 
+    // The cells the keyboard can aim, in reading order (rows top to bottom,
+    // left to right): the groups, or a spread group's windows. Groups a
+    // filter dims are skipped.
+    function aimables() {
+        var layout = spreadKey !== "" ? spreadLayout : groupLayout;
+        var out = [];
+        var kids = layout.children;
+        for (var i = 0; i < kids.length; ++i) {
+            var c = kids[i].contentItem;
+            if (!c || c.objectName === "" || c.dimmed || c.windows.length === 0) {
+                continue;
+            }
+            var p = c.mapToItem(view, 0, 0);
+            out.push({ key: c.objectName, item: c, x: p.x, y: p.y, h: c.height, windows: c.windows });
+        }
+        out.sort(function (a, b) {
+            var sameRow = Math.abs((a.y + a.h / 2) - (b.y + b.h / 2)) < Math.min(a.h, b.h) / 2;
+            return sameRow ? a.x - b.x : a.y - b.y;
+        });
+        return out;
+    }
+    function aimedCell() {
+        var list = aimables();
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i].key === aimedKey) {
+                return list[i];
+            }
+        }
+        return null;
+    }
+    // After a change (a filter, a spread, a window gone): keep the aim on an
+    // aimable cell, else the first one.
+    function keepAim() {
+        if (!aimedCell()) {
+            var list = aimables();
+            aimedKey = list.length > 0 ? list[0].key : "";
+        }
+    }
+    function stepAim(delta) {
+        var list = aimables();
+        if (list.length === 0) {
+            return;
+        }
+        var at = -1;
+        for (var i = 0; i < list.length; ++i) {
+            if (list[i].key === aimedKey) {
+                at = i;
+            }
+        }
+        aimedKey = list[at < 0 ? 0 : Math.max(0, Math.min(list.length - 1, at + delta))].key;
+    }
+    function pickAimed() {
+        var a = aimedCell();
+        if (!a) {
+            return;
+        }
+        if (a.key.indexOf("window:") === 0) {
+            switchTo(a.windows[0]);
+            return;
+        }
+        var key = a.key.substring(6);
+        for (var i = 0; i < groups.length; ++i) {
+            if (groups[i].key === key) {
+                pickGroup(groups[i]);
+                return;
+            }
+        }
+    }
+    onFilterTextChanged: {
+        // Typing aims the first group that matches (reading order).
+        aimedKey = "";
+        Qt.callLater(view.keepAim);
+    }
+    Timer {
+        id: aimLater
+        interval: 50
+        onTriggered: view.keepAim()
+    }
+
     function refresh() {
         windows = Shared.shownWindows(screen, KWin.Workspace.currentDesktop);
         groups = Shared.groups(windows);
         if (spreadKey !== "" && !spreadGroup) {
             spreadKey = "";
         }
-        aimedIndex = Math.max(0, Math.min(aimedIndex, groups.length - 1));
+        aimLater.restart(); // after the cells are laid out
     }
 
     function windowById(id) {
@@ -212,6 +293,7 @@ FocusScope {
                  groups: groups.length, cells: cells, modes: modes,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
                  renaming: renaming, pendingGroupWith: Shared.pendingGroupWith,
+                 renaming: renaming, aimed: aimedKey,
                  look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
     }
     Timer {
@@ -220,11 +302,16 @@ FocusScope {
         onTriggered: view.pieEvent("overview-view", view.snapshot())
     }
     onGroupsChanged: settle.restart()
-    onSpreadKeyChanged: settle.restart()
     Connections {
         target: Shared
         function onPendingGroupWithChanged() { settle.restart(); }
     }
+    onSpreadKeyChanged: {
+        settle.restart();
+        aimedKey = "";
+        aimLater.restart(); // after the spread's cells are laid out
+    }
+    onAimedKeyChanged: settle.restart()
 
     // Stall probe (docs/status.md, "The window pie inside KWin"): a 10 ms
     // timer on KWin's thread; the longest gap between its ticks shows whether
@@ -269,18 +356,16 @@ FocusScope {
                 done();
             }
         } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) {
-            aimedIndex = Math.min(groups.length - 1, aimedIndex + 1);
+            stepAim(1);
         } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up) {
-            aimedIndex = Math.max(0, aimedIndex - 1);
+            stepAim(-1);
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (groups[aimedIndex]) {
-                pickGroup(groups[aimedIndex]);
-            }
+            pickAimed();
         } else if (event.key === Qt.Key_Backspace) {
             filterText = filterText.slice(0, -1);
         } else if (event.key === Qt.Key_Menu) {
-            var g = groups[aimedIndex];
-            var w = g ? windowById(g.windows[0]) : null;
+            var a = aimedCell();
+            var w = a ? a.windows[0] : null;
             if (w) {
                 openWindowPie(w, Qt.point(view.width / 2, view.height / 2));
             }
@@ -380,7 +465,7 @@ FocusScope {
                     windows: cell.members
                     name: cell.modelData.name
                     kind: cell.modelData.kind
-                    aimed: view.aimedIndex === cell.index
+                    aimed: view.aimedKey === objectName
                     dimmed: !view.matches(cell.modelData)
                     speed: view.speed
                     objectName: "group:" + cell.modelData.key
@@ -444,6 +529,7 @@ FocusScope {
                     name: wcell.modelData.caption
                     speed: view.speed
                     objectName: "window:" + Actions.idOf(wcell.modelData)
+                    aimed: view.aimedKey === objectName
                     onClicked: (window, button) => {
                         if (button === Qt.RightButton) {
                             view.openWindowPie(window, mapToItem(view, width / 2, height / 2));

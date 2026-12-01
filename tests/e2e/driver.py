@@ -715,6 +715,74 @@ def case_theme():
     close_overview()
 
 
+def case_keys():
+    """The overview from the keyboard: the arrows aim in reading order, typing
+    aims the first match and skips dimmed groups, Enter picks, and in a spread
+    the arrows and Enter act on the spread windows."""
+    ids = setup()
+    if not ids:
+        return
+    A1, A2, B = ids["Alpha one"], ids["Alpha two"], ids["Beta one"]
+    RIGHT, LEFT, BK, EK, TK, XK, ZK = 106, 105, 48, 18, 20, 45, 44  # evdev key codes
+
+    def view_after(m, pred, secs=3):
+        return report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0 and pred(d), secs=secs)
+
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    v = view_after(m, lambda d: d.get("aimed", "") != "")
+    order = [c["key"] for c in sorted(v["cells"], key=lambda c: (c["rect"][1], c["rect"][0]))] if v else []
+    check("first-aim-is-first-in-reading-order", v is not None and order and v["aimed"] == order[0], json.dumps([v and v.get("aimed"), order]))
+    m = mark()
+    fake("key", RIGHT, "sleep", 300)
+    v2 = view_after(m, lambda d: d.get("aimed") != (v or {}).get("aimed"))
+    check("right-aims-the-next", v2 is not None and len(order) > 1 and v2["aimed"] == order[1], json.dumps(v2 and v2.get("aimed")))
+    m = mark()
+    fake("key", RIGHT, "sleep", 300, "key", LEFT, "sleep", 300)
+    v3 = view_after(m, lambda d: d.get("aimed") == order[0], secs=2) if order else None
+    check("left-aims-back", v3 is not None, "")
+    # Typing "bet" aims Beta's group; Enter switches to Beta one.
+    m = mark()
+    fake("key", BK, "sleep", 80, "key", EK, "sleep", 80, "key", TK, "sleep", 300)
+    v4 = view_after(m, lambda d: B in next((c["windows"] for c in d["cells"] if c["key"] == d.get("aimed")), []))
+    check("typing-aims-the-match", v4 is not None, "")
+    m = mark()
+    fake("key", LEFT, "sleep", 200, "key", RIGHT, "sleep", 300)  # Beta is the only match: the aim stays
+    moved = report_after("overview-view", m, lambda d: B not in next((c["windows"] for c in d["cells"] if c["key"] == d.get("aimed")), [B]), secs=1)
+    check("arrows-skip-dimmed-groups", moved is None, json.dumps(moved and moved.get("aimed")))
+    fake("key", KEY["enter"], "sleep", 500)
+    check("enter-picks-the-match", active_title() == "Beta one" and not overview_open(), active_title())
+    # No match: Enter does nothing.
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    view_after(m, lambda d: True)
+    fake("key", ZK, "sleep", 80, "key", XK, "sleep", 80, "key", ZK, "sleep", 300, "key", KEY["enter"], "sleep", 400)
+    check("enter-without-a-match-stays", overview_open() and active_title() == "Beta one", active_title())
+    # Esc clears the filter; a click on the Alpha group spreads it, and the
+    # arrows then aim its windows.
+    m = mark()
+    fake("key", KEY["esc"], "sleep", 400)
+    v = view_after(m, lambda d: True, secs=2)
+    alpha = [c for c in (v or {}).get("cells", []) if A1 in c["windows"]]
+    if alpha:
+        x, y = centre(alpha[0]["rect"])
+        m = mark()
+        fake("move", x, y, "sleep", 100, "click", "left", "sleep", 500)
+        sp = view_after(m, lambda d: d.get("spread", "") != "" and d.get("aimed", "").startswith("window:"))
+        check("spread-aims-a-window", sp is not None, json.dumps(sp and sp.get("aimed")))
+        if sp:
+            m = mark()
+            fake("key", RIGHT, "sleep", 300)
+            sp2 = view_after(m, lambda d: d.get("aimed") != sp["aimed"] and d.get("aimed", "").startswith("window:"))
+            target = (sp2 or sp)["aimed"][7:]
+            fake("key", KEY["enter"], "sleep", 500)
+            ws = by_id("k")
+            check("enter-in-a-spread-switches", sp2 is not None and ws.get(target, {}).get("active") and not overview_open(),
+                  json.dumps([target, sp2 and sp2.get("aimed")]))
+    else:
+        check("spread-aims-a-window", False, "no Alpha cell")
+
+
 def case_fallback():
     """Without Tick-Tock's QML modules the overview still works and reports the pie request."""
     ids = setup()
