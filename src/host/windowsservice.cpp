@@ -131,6 +131,25 @@ void WindowsService::RunAction(const QString &actionJson)
     invokeKWinShortcut(DoorbellShortcut);
 }
 
+void WindowsService::ringDoorbell()
+{
+    invokeKWinShortcut(DoorbellShortcut);
+}
+
+bool WindowsService::Grouped(const QString &window) const
+{
+    QString id = window.trimmed();
+    if (!id.startsWith(QLatin1Char('{'))) {
+        id = QLatin1Char('{') + id + QLatin1Char('}');
+    }
+    return m_customGroups.contains(id) || m_customGroups.contains(window);
+}
+
+void WindowsService::SetCustomGroups(const QString &groupsJson)
+{
+    m_customGroups = QJsonDocument::fromJson(groupsJson.toUtf8()).object();
+}
+
 QString WindowsService::TakeOverviewSource()
 {
     return std::exchange(m_pendingSource, QString());

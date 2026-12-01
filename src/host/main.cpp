@@ -8,6 +8,7 @@
 
 #include <QDBusConnection>
 #include <QGuiApplication>
+#include <QTimer>
 
 #include <KSycoca>
 
@@ -34,5 +35,7 @@ int main(int argc, char **argv)
         qCritical("tick-tock-windows: org.ticktock.Windows is taken");
         return 1;
     }
+    // The KWin side may have custom groups from before this program started.
+    QTimer::singleShot(0, &service, &WindowsService::ringDoorbell);
     return app.exec();
 }

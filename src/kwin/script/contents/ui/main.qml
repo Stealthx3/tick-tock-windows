@@ -134,7 +134,10 @@ Item {
         name: "Tick-Tock Windows: run queued actions"
         text: "Tick-Tock: run queued window actions (internal)"
         sequence: ""
-        onActivated: take.call()
+        onActivated: {
+            take.call();
+            TT.Shared.pushGroups();
+        }
     }
 
     Component.onCompleted: reporter.send("script-loaded", { kwinScript: true })

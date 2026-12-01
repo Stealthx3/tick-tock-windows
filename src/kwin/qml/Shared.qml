@@ -112,6 +112,21 @@ QtObject {
         onFailed: shared.askedNames = ({})
     }
 
+    // The custom groups, mirrored to the host for the title bar pie's Ungroup
+    // (org.ticktock.Windows.Grouped): on every change, and again on every
+    // doorbell, since the host may have started after them.
+    onCustomGroupsChanged: pushGroups()
+    function pushGroups() {
+        groupsCall.arguments = [JSON.stringify(customGroups)];
+        groupsCall.call(); // asynchronous; a missing host only fails the call
+    }
+    property KWin.DBusCall groupsCall: KWin.DBusCall {
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "SetCustomGroups"
+    }
+
     function describe(w, rank) {
         var root = Actions.rootTileOf(w);
         return {
