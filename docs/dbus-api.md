@@ -23,11 +23,15 @@ How it works: the overview is the QML scene effect `ticktock-overview`, inside K
 |---|---|
 | `RunAction(s json)` | Runs one window action in KWin. The object is `{"type": ..., "window": "{internalId}", ...}` with tick-tock-context-pies' window pie action types (`docs/window-pie.md` there) and their args: `window.maximize`, `window.keep-on-top` (optional `checked`), `window.tile` (`side`: `left`, `right`, `top`, `bottom`, `top-left`, `top-right`, `bottom-left`, `bottom-right`), `window.close`, `window.minimize`, `window.all-desktops` (optional `checked`), `window.to-desktop` (`desktop`), `window.to-new-desktop`, `window.to-screen` (`screen`). The window pie's categories (context pies' `docs/window-pie.md`, 2026-11-30) add `window.fullscreen`, `window.no-border` and `window.keep-below` (flips, optional `checked`), `window.force-close`, `window.shortcut` (KWin's "Setup Window Shortcut" on the window) and `window.rules` (KWin's rules page, `kcm_kwinrules`). `window.tile` takes the four corners. Two more: `window.activate`, and `window.restore-tile-set`, which brings back every window that shares the window's tile layout, as one unit. |
 
+| Method | Does |
+|---|---|
+| `Grouped(s window) → b` | Whether the window (`{internalId}`, braces optional) is in one of the overview's custom groups. For the title bar's window pie, which enables Ungroup only then. The KWin side sends its custom groups to the program on every change and whenever the program rings it (also once when the program starts), so the answer is current without a call into KWin. |
+
 How it works: KWin scripts can call out over D-Bus but cannot be called. The program queues the action and invokes the shortcut **"Tick-Tock Windows: run queued actions"** of the KWin script `tick-tock-windows`. The script has no key and only fetches the queue (`TakeActions`) and runs it with KWin's scripting API (`src/kwin/qml/actions.js`).
 
 ## For the KWin side only
 
-`TakeOverviewSource() → s`, `TakeActions() → s` (a JSON array), `Report(s event, s json)`, and `AppNames(s idsJson) → s`: given a JSON array of desktop file ids, a JSON object of id → the desktop entry's `Name` (ids with no entry are left out), for the group labels. The KWin side calls it asynchronously and keeps the answers. The overview effect, the Alt+Tab deck and the KWin script report what happens: `overview-opened`, `overview-view`, `overview-closed`, `deck-opened`, `deck-flip`, `deck-closed`, `window-pie-requested`, `action`, `windows`, `error`. The signal `Reported(s event, s json)` carries every report.
+`TakeOverviewSource() → s`, `TakeActions() → s` (a JSON array), `Report(s event, s json)`, `SetCustomGroups(s json)` (a JSON object window id → group name; the answer `Grouped` reads), and `AppNames(s idsJson) → s`: given a JSON array of desktop file ids, a JSON object of id → the desktop entry's `Name` (ids with no entry are left out), for the group labels. The KWin side calls it asynchronously and keeps the answers. The overview effect, the Alt+Tab deck and the KWin script report what happens: `overview-opened`, `overview-view`, `overview-closed`, `deck-opened`, `deck-flip`, `deck-closed`, `window-pie-requested`, `action`, `windows`, `error`. The signal `Reported(s event, s json)` carries every report.
 
 ## For tests only
 

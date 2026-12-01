@@ -80,6 +80,11 @@ def run_action(action):
     dbus("RunAction", "string:" + json.dumps(action))
 
 
+def grouped(window):
+    """org.ticktock.Windows.Grouped, as the title bar pie asks it."""
+    return dbus("Grouped", "string:" + window).endswith("true")
+
+
 def probe(tag):
     m = mark()
     run_action({"type": "probe.windows", "tag": tag})
@@ -637,6 +642,8 @@ def case_groupwith():
         sorted(c["windows"]) == sorted([A, B]) for c in d.get("cells", [])))
     check("joins-the-picked-group", g is not None and g.get("window") == A and after is not None, json.dumps(g))
     close_overview()
+    check("host-knows-it-is-grouped", wait(lambda: grouped(A)) and grouped(A.strip("{}")) and not grouped(ids["Alpha two"]),
+          "Grouped(%s) = %s" % (A, dbus("Grouped", "string:" + A)))
     # Ungroup takes the window out of its custom group again.
     m = mark()
     run_action({"type": "window.ungroup", "window": A})
@@ -645,6 +652,7 @@ def case_groupwith():
     alone = view is not None and any(c["windows"] == [A] for c in view.get("cells", [])) and not any(
         A in c["windows"] and B in c["windows"] for c in view.get("cells", []))
     check("ungroup", a is not None and a.get("result") == "ok" and alone, json.dumps(view)[:400] if view else "")
+    check("host-knows-it-is-ungrouped", wait(lambda: not grouped(A)), dbus("Grouped", "string:" + A))
     close_overview()
     # Esc drops a waiting Group with… first; the overview stays open.
     m = mark()

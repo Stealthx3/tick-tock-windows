@@ -10,6 +10,7 @@
 #pragma once
 
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -33,6 +34,10 @@ public:
     QString overviewSource() const;
     QStringList reports() const;
 
+    /// Rings the KWin script's doorbell, so it fetches the queue and sends the
+    /// custom groups again (once at start: the host may start after KWin).
+    void ringDoorbell();
+
 public Q_SLOTS:
     // For other components.
     /// Opens the window overview. `source` names the way in, for example
@@ -42,6 +47,10 @@ public Q_SLOTS:
     /// Queues one window action for the KWin script (docs/dbus-api.md, "Window
     /// actions"), for example {"type":"window.tile","window":"{uuid}","side":"left"}.
     void RunAction(const QString &actionJson);
+
+    /// Whether the window (its internalId, with or without braces) is in one
+    /// of the overview's custom groups, for the title bar pie's Ungroup.
+    bool Grouped(const QString &window) const;
 
     // For the KWin side.
     /// The way in the last ShowOverview named, once; empty when the overview
@@ -55,6 +64,9 @@ public Q_SLOTS:
     /// array of desktop file ids; the answer a JSON object id -> the desktop
     /// entry's Name, for the ids that have one.
     QString AppNames(const QString &idsJson) const;
+    /// The overview's custom groups, as a JSON object window id -> group name.
+    /// The KWin side sends them on every change and on every doorbell.
+    void SetCustomGroups(const QString &groupsJson);
 
     // For tests only.
     /// Every report as a JSON array of {"event": ..., "data": {...}}.
@@ -72,4 +84,5 @@ private:
     bool m_overviewOpen = false;
     QString m_overviewSource;
     QStringList m_reports;
+    QJsonObject m_customGroups;
 };
