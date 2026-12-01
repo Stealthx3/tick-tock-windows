@@ -178,6 +178,10 @@ KWin's hot-corner actions (`[ElectricBorders]` `Top`, `TopRight`, …) stay at t
 
 - The window pie outside the overview, if this project takes `org.ticktock.WindowPie` over from context pies (Interface needs).
 
+## Windows that come and go while the overview is open
+
+e2e case `live`: a window opened while the overview is up appears in it; a spread group follows a close, and goes back to the groups when its last window closes; no QML errors. **Fixed:** a window pie stayed open on a window that had closed underneath it (by its app, or from elsewhere); it now closes with its window, in the overview and in the deck.
+
 ## Linux machine checklist (not visible in the headless lab)
 
 - Two screens are now covered headless (e2e case `screens`, two virtual outputs): an overview per screen with only its windows, `window.to-screen`, the pie's Other screen, the deck. Still for a real machine: screens of different sizes and scales, and which screen the deck opens on.

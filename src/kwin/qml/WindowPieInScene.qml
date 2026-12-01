@@ -122,6 +122,17 @@ Item {
         arguments: ["Setup Window Shortcut"]
     }
 
+    // The window went away under its pie (closed by its app or elsewhere):
+    // nothing on the pie can act any more, so it closes.
+    Connections {
+        target: KWin.Workspace
+        function onWindowRemoved(window) {
+            if (scene.target && window === scene.target) {
+                cp.dismiss();
+            }
+        }
+    }
+
     // A category opens its items as a new level: report it like an opening.
     property int shownLevels: 0
     Connections {

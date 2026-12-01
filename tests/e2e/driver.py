@@ -746,6 +746,51 @@ def drag(frm, to, steps=6):
 LETTER = {"w": 17, "o": 24, "r": 19, "k": 37}
 
 
+def case_live():
+    """Windows that open and close while the overview is up: the view follows,
+    a spread group follows, and a pie whose window goes away closes."""
+    ids = setup(desktop_entries=True)
+    if not ids:
+        return
+    A1, A2, B = ids["Alpha one"], ids["Alpha two"], ids["Beta one"]
+    opened, view = open_overview("timepiece")
+    # A new window appears in the open overview.
+    m = mark()
+    start_window("Beta two", BETA)
+    v = report_after("overview-view", m, lambda d: sum(len(c["windows"]) for c in d.get("cells", [])) == 4)
+    check("new-window-appears", v is not None, "")
+    # Spread the Alpha group, then close one of its windows: the spread follows.
+    cell = cell_with(v or view, A1)
+    m = mark()
+    x, y = centre(cell["rect"])
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 400)
+    spread = report_after("overview-view", m, lambda d: d.get("spread", "") != "")
+    check("spread", spread is not None, "")
+    m = mark()
+    run_action({"type": "window.close", "window": A2})
+    v = report_after("overview-view", m, lambda d: d.get("spread", "") != "" and not any(A2 in c["windows"] for c in d.get("cells", [])))
+    check("spread-follows-a-close", v is not None, json.dumps(report_after("overview-view", m))[:300])
+    # The last window of the spread group closes: back to the groups.
+    m = mark()
+    run_action({"type": "window.close", "window": A1})
+    v = report_after("overview-view", m, lambda d: d.get("spread", "x") == "" and len(d.get("cells", [])) > 0)
+    check("empty-spread-returns-to-groups", v is not None and overview_open(), json.dumps(report_after("overview-view", m))[:300])
+    # A pie whose window goes away closes.
+    v = v or {}
+    pie = pie_on(v, B)
+    if pie:
+        m = mark()
+        run_action({"type": "window.close", "window": pie["window"]})
+        closed = report_after("window-pie-closed", m, secs=3)
+        check("pie-closes-with-its-window", closed is not None and overview_open(), "")
+    else:
+        check("pie-closes-with-its-window", False, "no pie")
+    close_overview()
+    errors = [l for l in open(os.path.join(H, "kwin.log")).read().splitlines()
+              if ("TypeError" in l or "ReferenceError" in l) and "ticktock" in l.lower()]
+    check("no-qml-errors", not errors, " | ".join(errors[:3]))
+
+
 def case_custom():
     """Custom mode: drag to regroup, the new-group slot, naming (plate wov-group)."""
     ids = setup()
