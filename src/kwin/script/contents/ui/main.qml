@@ -58,6 +58,22 @@ Item {
                 reporter.send("theme", { tag: a.tag || "", themed: TT.Look.themed, accent: String(TT.Look.accent) });
                 continue;
             }
+            if (a.type === "window.group-with" || a.type === "window.ungroup") {
+                // From the title bar's window pie: grouping lives in the
+                // overview's state (Shared). Group with… opens the overview
+                // in Custom mode, where the next group picked is joined, as
+                // from the overview's own pie.
+                var gw = TT.Actions.findWindow(KWin.Workspace, a.window || "");
+                if (gw && a.type === "window.ungroup") {
+                    TT.Shared.ungroup(a.window);
+                } else if (gw) {
+                    TT.Shared.groupMode = "custom";
+                    TT.Shared.pendingGroupWith = a.window;
+                    showOverview.call();
+                }
+                reporter.send("action", { type: a.type, window: a.window || "", tag: a.tag || "", result: gw ? "ok" : "no-window" });
+                continue;
+            }
             var forHost = TT.Actions.forHost(KWin.Workspace, a);
             if (forHost) {
                 // Force close came through the host without the process id;
@@ -75,6 +91,14 @@ Item {
         }
     }
 
+    KWin.DBusCall {
+        id: showOverview
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "ShowOverview"
+        arguments: ["group-with"]
+    }
     KWin.DBusCall {
         id: hostAction
         service: "org.ticktock.Windows"
