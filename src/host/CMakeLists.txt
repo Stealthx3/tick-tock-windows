@@ -16,5 +16,6 @@ install(FILES ticktock_windows_host.h DESTINATION "${KDE_INSTALL_INCLUDEDIR}/Tic
 # tick-tock-windows: org.ticktock.Windows on the session bus (docs/dbus-api.md).
 add_executable(tick-tock-windows main.cpp windowsservice.cpp windowsservice.h)
 kconfig_add_kcfg_files(tick-tock-windows windowssettings.kcfgc)
+install(FILES windowssettings.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR}) # for the Tick-Tock modules in System Settings (themes settings-map)
 target_link_libraries(tick-tock-windows PRIVATE Qt6::Gui Qt6::DBus KF6::KIOGui KF6::Service KF6::ConfigGui)
 install(TARGETS tick-tock-windows ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
