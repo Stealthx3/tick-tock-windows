@@ -1,5 +1,17 @@
 # Status
 
+## Screen readers: the interim mode (2026-12-03)
+
+Decided by the maintainer (`docs/decisions.md`). Built: while a screen reader runs, the overview and Alt+Tab are a list (`src/host/ReaderList.qml`, on a layer-shell surface) that follows the pie engine's slice convention (Pane "Pie menu", popup menu, menu items, announcements).
+
+- Keys: Up, Down and Tab move; Enter switches (a tile set comes back as one unit); Right, Space or Menu opens the window pie's categories for the window; Esc or Left goes back; Close and Force close need Enter twice. The last row changes the group mode. Group with… reopens the list, and the next row picked is the group joined.
+- Alt+Tab: KWin's TabBox keeps the keys; the list speaks each selection and closes on release. Space opens that window's actions, which stay.
+- Tested: `tests/qml/tst_readerlist.qml`, and the end-to-end case `reader` with pie engine's `atspi-walk.py` (opt-in: needs python-gobject, else skipped), on Plasma 6.8.3 and 6.6 LTS.
+- Not tested with a real screen reader (Orca). The Arch lab run switches `IsEnabled` (that image has no `ScreenReaderEnabled`); check that Orca on the Dell turns the mode on: Linux machine checklist.
+- Not in the list: type-to-filter, renaming and drag in Custom mode, and a refresh when windows open or close while it is up (Alt+Tab does refresh).
+- The host layer now needs LayerShellQt.
+- Fixed on the way: after a second Tab, the raised Alt+Tab card lagged one window behind the one KWin switches to.
+
 ## Milestone M5 (windows): done, signed off by the maintainer (2026-12-01)
 
 Brief: Prompt 10 of `tick-tock-shell/docs/handoff/starting-prompts.md`.
@@ -254,6 +266,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
   - `[plasmashell] next activity=none,Meta+Tab,Walk through activities`
 
 - **From tick-tock-shell:** the kwinrc lines above in the shell package; `tick-tock-windows` started with the session.
+- **From tick-tock-shell (2026-12-03):** the host layer now needs LayerShellQt (build and run). The screen-reader mode needs nothing else from the session.
 - **From tick-tock-timepiece and tick-tock-home-search:** call `ShowOverview` (routed by the integration session).
 - **Version pins (tick-tock-shell):** round 7 pins every component at main (this project at `0e060da`). The e2e test needs tick-tock-input's matrix (`TICKTOCK_INPUT_MATRIX`, or the prefix that `tests/e2e/lab-deps.sh` installs).
 - **From tick-tock-context-pies:** the title bar hook (`ticktock-titlebar`, from the context pies thread) reports the title bar's context trigger to `org.ticktock.WindowPie /WindowPie ContextTrigger(window, input, x, y, state)`. Context pies owns that name and opens the window pie; it stays there (the maintainer's decision, 2026-12-01). The interface will be in context pies' `docs/window-pie.md`. The window pie's actions here are planned against it (`RunAction` runs them in KWin), and this project builds no hook of its own.

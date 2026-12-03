@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: Tick-Tock contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// The screen-reader list (src/host/ReaderList.qml): rows, what is said, and
+// what each key runs. No KWin.
+import QtQuick
+import QtTest
+import "../../src/host"
+
+TestCase {
+    id: test
+    name: "ReaderList"
+    when: windowShown
+    width: 400
+    height: 400
+
+    ReaderList {
+        id: list
+        anchors.fill: parent
+    }
+    SignalSpy { id: ran; target: list; signalName: "run" }
+    SignalSpy { id: said; target: list; signalName: "said" }
+    SignalSpy { id: gone; target: list; signalName: "dismissed" }
+
+    readonly property string menu: JSON.stringify({ menu: { items: [
+        { id: "keep-on-top", label: "Keep on top", control: { type: "flip" }, checked: false,
+          action: { type: "window.keep-on-top", args: { window: "{a}" } } },
+        { id: "close", label: "Close", items: [
+            { id: "close", label: "Close", control: { type: "pull" }, action: { type: "window.close", args: { window: "{a}" } } }
+        ] }
+    ] } })
+
+    function data_(extra) {
+        var d = { mode: "overview", groupMode: "app", pending: "", selected: "", groups: [
+            { key: "app:alpha", kind: "app", name: "Alpha", windows: [
+                { id: "{a}", title: "One", app: "Alpha", menu: menu }, { id: "{b}", title: "Two", app: "Alpha", menu: "" } ] },
+            { key: "window:{c}", kind: "single", name: "Three", windows: [ { id: "{c}", title: "Three", app: "Beta", menu: "" } ] }
+        ] };
+        return Object.assign(d, extra || {});
+    }
+
+    function init() {
+        list.load(data_(), true);
+        ran.clear();
+        said.clear();
+        gone.clear();
+    }
+
+    function lastSaid() {
+        return said.signalArguments[said.count - 1][0];
+    }
+
+    function test_groupsAndWindowsAreSpoken() {
+        compare(list.rows.length, 5); // a group, its two windows, one window, the mode
+        list.key(Qt.Key_Down);
+        compare(lastSaid(), "One, Alpha, in Alpha");
+        list.key(Qt.Key_Up);
+        compare(lastSaid(), "Alpha, group of 2 windows");
+        list.key(Qt.Key_Up);
+        compare(lastSaid(), "Group mode, By app");
+        list.key(Qt.Key_Return);
+        compare(ran.signalArguments[0][0].mode, "tile-sets");
+    }
+
+    function test_enterSwitches() {
+        list.aimWindow("{c}");
+        list.key(Qt.Key_Return);
+        compare(ran.signalArguments[0][0].type, "window.activate");
+        compare(ran.signalArguments[0][0].window, "{c}");
+    }
+
+    function test_actionsAndPullNeedsTwoPresses() {
+        list.aimWindow("{a}");
+        list.key(Qt.Key_Space);
+        compare(list.levelName, "Actions for One");
+        list.key(Qt.Key_Down);
+        list.key(Qt.Key_Return); // into Close
+        list.key(Qt.Key_Return);
+        compare(ran.count, 0);
+        compare(lastSaid(), "Press Enter again to Close");
+        list.key(Qt.Key_Return);
+        compare(ran.signalArguments[0][0].type, "window.close");
+    }
+
+    function test_flipSendsTheNewState() {
+        verify(list.openActions("{a}"));
+        compare(lastSaid(), "Actions for One. Keep on top, off");
+        list.key(Qt.Key_Return);
+        compare(ran.signalArguments[0][0].checked, true);
+    }
+
+    function test_pickingAGroupToJoin() {
+        list.load(data_({ pending: "{c}" }), true);
+        list.current = 0;
+        list.key(Qt.Key_Return);
+        compare(ran.signalArguments[0][0].type, "window.join-group");
+        compare(ran.signalArguments[0][0].target, "app:alpha");
+    }
+
+    function test_escapeGoesBackThenCloses() {
+        list.openActions("{a}");
+        list.key(Qt.Key_Escape);
+        compare(gone.count, 0);
+        compare(list.levelName, "Windows");
+        list.key(Qt.Key_Escape);
+        compare(gone.count, 1);
+    }
+}

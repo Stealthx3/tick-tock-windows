@@ -15,6 +15,8 @@
 #include <QString>
 #include <QStringList>
 
+#include "reader.h"
+
 class WindowsService : public QObject
 {
     Q_OBJECT
@@ -72,6 +74,15 @@ public Q_SLOTS:
     /// The KWin side sends them on every change and on every doorbell.
     void SetCustomGroups(const QString &groupsJson);
 
+    // The screen-reader mode (reader.h).
+    /// Whether a screen reader runs (org.a11y.Status ScreenReaderEnabled).
+    bool ScreenReader() const;
+    /// Opens the list that stands in for the overview, or for Alt+Tab.
+    void ShowReader(const QString &payloadJson);
+    void ReaderAim(const QString &window);
+    void ReaderActions(const QString &window);
+    void ReaderEndFlip();
+
     // For tests only.
     /// Every report as a JSON array of {"event": ..., "data": {...}}.
     QString ReportsJson() const;
@@ -83,6 +94,7 @@ Q_SIGNALS:
 private:
     void invokeKWinShortcut(const QString &name);
 
+    Reader m_reader;
     QString m_pendingSource;
     QJsonArray m_actions;
     bool m_overviewOpen = false;

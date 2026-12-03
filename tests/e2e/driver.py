@@ -392,6 +392,9 @@ def case_deck():
     flips = [r for r in reports()[m:] if r["event"] == "deck-flip"]
     info("flips", json.dumps([f["data"] for f in flips]))
     check("two-tabs-cross-groups", active_title() == "Beta one", active_title())
+    # The raised card is the one KWin switches to, also after a second Tab.
+    check("the-raised-card-follows-each-tab", bool(flips) and flips[-1]["data"]["window"] == ids["Beta one"],
+          json.dumps(flips[-1]["data"]) if flips else "")
     # Space: the window pie on the raised card; it stays after Alt is let go.
     m = mark()
     fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 500, "key", KEY["space"], "sleep", 500,
@@ -1277,6 +1280,99 @@ def case_titlebar():
     ctx_dismiss()
     fake("key", KEY["esc"], "sleep", 300)
     close_overview()
+
+
+def case_reader():
+    """The interim screen-reader mode: while a screen reader runs, the host's
+    list stands in for the overview and Alt+Tab, speaks, and acts."""
+    for launcher in ("/usr/lib/at-spi-bus-launcher", "/usr/libexec/at-spi-bus-launcher"):
+        if os.path.exists(launcher):
+            subprocess.Popen([launcher, "--launch-immediately"], stdout=APP_LOG, stderr=APP_LOG)
+            break
+    time.sleep(1)
+    ids = setup()
+    if not ids:
+        return
+    opened, view = open_overview("timepiece")
+    check("no-screen-reader-the-overview", opened is not None and not opened.get("reader") and view is not None, "")
+    close_overview()
+    # Arch's at-spi2-core has no ScreenReaderEnabled (src/host/reader.cpp).
+    have = dbus("GetAll", "string:org.a11y.Status", dest="org.a11y.Bus", path="/org/a11y/bus", iface="org.freedesktop.DBus.Properties")
+    prop = "ScreenReaderEnabled" if "ScreenReaderEnabled" in have else "IsEnabled"
+    info("a11y property", prop)
+    dbus("Set", "string:org.a11y.Status", "string:" + prop, "variant:boolean:true",
+         dest="org.a11y.Bus", path="/org/a11y/bus", iface="org.freedesktop.DBus.Properties")
+    check("host-sees-the-screen-reader", wait(lambda: "true" in dbus("ScreenReader"), 5), "")
+    time.sleep(0.5)  # the doorbell tells the KWin side
+
+    def said(start, part):
+        return report_after("reader-said", start, lambda d: part in d.get("text", ""))
+
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    d = report_after("overview-opened", m)
+    check("the-list-instead", d is not None and d.get("reader") is True, json.dumps(d))
+    check("it-says-what-it-is", said(m, "Window overview") is not None, "")
+    time.sleep(1)
+    walker = subprocess.Popen([sys.executable, os.environ["TT_WALK"], "--app", "tick-tock-windows", "--listen", "6", "--announce",
+                               "--expect", "menu item:Group mode"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    time.sleep(2)
+    m = mark()
+    for _ in range(4):
+        fake("key", 108, "sleep", 500)  # Down
+    walked = walker.communicate(timeout=30)[0]
+    info("atspi", json.dumps([l for l in walked.splitlines() if l.split(" ")[0] in ("ok", "FAIL", "RESULT", "announcements:", "aimed:")]))
+    check("the-keys-reach-the-list", said(m, "") is not None, "")
+    check("atspi-survey", walker.returncode == 0, "")
+    # With the survey tool gone, IsEnabled falls back to false (the registry
+    # clears it with its last client), which closes the list: switch on again
+    # and close it with Esc.
+    def screen_reader_on():
+        dbus("Set", "string:org.a11y.Status", "string:" + prop, "variant:boolean:true",
+             dest="org.a11y.Bus", path="/org/a11y/bus", iface="org.freedesktop.DBus.Properties")
+        ok = wait(lambda: "true" in dbus("ScreenReader"), 5)
+        time.sleep(0.5)
+        return ok
+
+    time.sleep(0.5)
+    screen_reader_on()
+    m = mark()
+    dbus("ShowOverview", "string:home")
+    said(m, "Window overview")
+    time.sleep(0.5)
+    m = mark()
+    fake("key", KEY["esc"], "sleep", 400)
+    check("esc-closes", report_after("overview-closed", m) is not None, "")
+
+    # Alt+Tab: spoken, switches on release; Space opens the actions, which act.
+    for t in ("Beta one", "Alpha two", "Alpha one"):
+        run_action({"type": "window.activate", "window": ids[t]})
+        time.sleep(0.4)
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 1500)
+    check("alt-tab-speaks-the-selection", said(m, "Switch windows. Alpha two") is not None, "")
+    m2 = mark()
+    fake("key", KEY["tab"], "sleep", 700)
+    check("each-tab-is-spoken", said(m2, "Beta one") is not None,
+          json.dumps([r["data"].get("text") for r in reports()[m:] if r["event"] == "reader-said"]))
+    fake("keyup", KEY["alt"], "sleep", 600)
+    check("release-switches", active_title() == "Beta one", active_title())
+    check("release-closes-the-list", report_after("overview-closed", m) is not None, "")
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 700, "key", KEY["space"], "sleep", 500,
+         "keyup", KEY["alt"], "sleep", 800)
+    heard = said(m, "Actions for ")
+    check("space-says-the-actions", heard is not None, "")
+    if not heard:
+        return
+    target = heard["text"][len("Actions for "):].split(". ")[0]
+    m = mark()
+    for _ in range(5):  # Maximize, Keep on top, Tile right, Move to, Close, Minimize
+        fake("key", 108, "sleep", 200)
+    fake("key", KEY["enter"], "sleep", 800)
+    a = report_after("action", m, lambda d: d.get("type") == "window.minimize")
+    check("an-action-acts", a is not None and a.get("result") == "ok" and windows_by_title("after")[target]["minimized"],
+          json.dumps(a))
 
 
 def main():

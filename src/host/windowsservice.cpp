@@ -53,6 +53,39 @@ KService::Ptr serviceFor(const QString &app)
 WindowsService::WindowsService(QObject *parent)
     : QObject(parent)
 {
+    // The KWin side asks again when rung.
+    connect(&m_reader, &Reader::screenReaderChanged, this, &WindowsService::ringDoorbell);
+    connect(&m_reader, &Reader::report, this, [this](const QString &event, const QJsonObject &data) {
+        Report(event, QString::fromUtf8(QJsonDocument(data).toJson(QJsonDocument::Compact)));
+    });
+    connect(&m_reader, &Reader::runAction, this, [this](const QJsonObject &action) {
+        RunAction(QString::fromUtf8(QJsonDocument(action).toJson(QJsonDocument::Compact)));
+    });
+}
+
+bool WindowsService::ScreenReader() const
+{
+    return m_reader.screenReader();
+}
+
+void WindowsService::ShowReader(const QString &payloadJson)
+{
+    m_reader.show(QJsonDocument::fromJson(payloadJson.toUtf8()).object());
+}
+
+void WindowsService::ReaderAim(const QString &window)
+{
+    m_reader.aim(window);
+}
+
+void WindowsService::ReaderActions(const QString &window)
+{
+    m_reader.actions(window);
+}
+
+void WindowsService::ReaderEndFlip()
+{
+    m_reader.endFlip();
 }
 
 bool WindowsService::overviewOpen() const

@@ -37,6 +37,43 @@ QtObject {
         return w.pid < 0 && w.resourceClass === "";
     }
 
+    // The interim screen-reader mode (docs/decisions.md, 2026-12-03): while a
+    // screen reader runs, the host's list stands in for the overview. Asked at
+    // start, when the host rings the doorbell and on every opening.
+    property bool screenReader: false
+    function fetchScreenReader() {
+        screenReaderCall.call();
+    }
+    property KWin.DBusCall screenReaderCall: KWin.DBusCall {
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "ScreenReader"
+        onFinished: returnValue => shared.screenReader = returnValue[0] === true
+        onFailed: shared.screenReader = false
+    }
+    Component.onCompleted: fetchScreenReader()
+
+    // What the list shows: the overview's groups with each window's name and
+    // its window pie's document (`menus`: ReaderMenus.qml, or null).
+    function readerPayload(menus) {
+        var ws = shownWindows(null, KWin.Workspace.currentDesktop);
+        var byId = {};
+        ws.forEach(function (w) { byId[Actions.idOf(w)] = w; });
+        return {
+            groupMode: groupMode,
+            pending: pendingGroupWith,
+            mode: flipping ? "flip" : "overview",
+            selected: flipping ? flipSelected : (KWin.Workspace.activeWindow ? Actions.idOf(KWin.Workspace.activeWindow) : ""),
+            groups: groups(ws, groupMode, flipping ? flipRank : undefined).map(function (g) {
+                return { key: g.key, kind: g.kind, name: g.name, windows: g.windows.map(function (id) {
+                    var w = byId[id];
+                    return { id: id, title: w.caption, app: appName(w), menu: menus ? menus.document(pieState(w)) : "" };
+                }) };
+            })
+        };
+    }
+
     function shownWindows(screen, desktop) {
         var out = [];
         var list = Actions.allWindows(KWin.Workspace);

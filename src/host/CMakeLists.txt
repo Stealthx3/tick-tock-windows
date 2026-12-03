@@ -14,8 +14,10 @@ install(TARGETS tick_tock_windows_host EXPORT TickTockWindowsTargets ${KDE_INSTA
 install(FILES ticktock_windows_host.h DESTINATION "${KDE_INSTALL_INCLUDEDIR}/TickTock/Windows")
 
 # tick-tock-windows: org.ticktock.Windows on the session bus (docs/dbus-api.md).
-add_executable(tick-tock-windows main.cpp windowsservice.cpp windowsservice.h)
+add_executable(tick-tock-windows main.cpp windowsservice.cpp windowsservice.h reader.cpp reader.h)
+# The screen-reader mode's list (reader.h).
+qt_add_resources(tick-tock-windows reader PREFIX /ticktock/windows FILES ReaderList.qml)
 kconfig_add_kcfg_files(tick-tock-windows windowssettings.kcfgc)
 install(FILES windowssettings.kcfg DESTINATION ${KDE_INSTALL_KCFGDIR}) # for the Tick-Tock modules in System Settings (themes settings-map)
-target_link_libraries(tick-tock-windows PRIVATE Qt6::Gui Qt6::DBus KF6::KIOGui KF6::Service KF6::ConfigGui)
+target_link_libraries(tick-tock-windows PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus KF6::KIOGui KF6::Service KF6::ConfigGui LayerShellQt::Interface)
 install(TARGETS tick-tock-windows ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
