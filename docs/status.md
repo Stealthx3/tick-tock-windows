@@ -1,5 +1,9 @@
 # Status
 
+## Speed keys for tiling and desktop switching (2026-12-04, check 6.4)
+
+`[Windows] TilingSpeed` and `DesktopSwitchSpeed` are in `windowssettings.kcfg` (default "all": follow `[Animation] AllEffects`). **Declared only:** Tick-Tock animates neither. Screen-edge tiling and the pie's tile actions are KWin's quick tiling, and desktop switching is KWin's own effect, so changing these keys does nothing yet. Making them act needs KWin's effects to be driven by them (open point, for the integration session).
+
 ## Screen readers: the interim mode (2026-12-03)
 
 Decided by the maintainer (`docs/decisions.md`). Built: while a screen reader runs, the overview and Alt+Tab are a list (`src/host/ReaderList.qml`, on a layer-shell surface) that follows the pie engine's slice convention (Pane "Pie menu", popup menu, menu items, announcements).

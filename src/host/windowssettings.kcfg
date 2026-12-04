@@ -8,6 +8,9 @@ decision 18 of 2026-12-01: KConfigXT classes, one shared ticktockrc, one group
 per component). The shell settings list's "Animation speed" writes them:
 Window overview and Alt+Tab card flip, each over All effects.
 
+TilingSpeed and DesktopSwitchSpeed are declared only: KWin animates tiling and
+desktop switching itself, so nothing of Tick-Tock's reads them.
+
 [Animation] AllEffects is shared and owned by tick-tock-themes
 (docs/settings-conventions.md there): read it, never write it. An absent
 per-effect key follows it ("all"). Standard is today's feel: twice the motion
@@ -47,6 +50,32 @@ studies' timings (the maintainer, 2026-12-01). PLACEHOLDER steps.
     </entry>
     <entry name="CardFlipSpeed" type="Enum">
       <label>The Alt+Tab card flip's speed. "all" follows All effects.</label>
+      <choices>
+        <choice name="all"/>
+        <choice name="off"/>
+        <choice name="faster"/>
+        <choice name="fast"/>
+        <choice name="standard"/>
+        <choice name="slow"/>
+        <choice name="slower"/>
+      </choices>
+      <default>all</default>
+    </entry>
+    <entry name="TilingSpeed" type="Enum">
+      <label>Window tiling's speed. "all" follows All effects.</label>
+      <choices>
+        <choice name="all"/>
+        <choice name="off"/>
+        <choice name="faster"/>
+        <choice name="fast"/>
+        <choice name="standard"/>
+        <choice name="slow"/>
+        <choice name="slower"/>
+      </choices>
+      <default>all</default>
+    </entry>
+    <entry name="DesktopSwitchSpeed" type="Enum">
+      <label>The virtual desktop switch's speed. "all" follows All effects.</label>
       <choices>
         <choice name="all"/>
         <choice name="off"/>
