@@ -426,6 +426,25 @@ def case_deck():
     check("q-closes-the-raised-window", bool(closed), "")
 
 
+def case_closing():
+    """The overview's pie stays up for its close motion (the engine's
+    closeFinished), and goes."""
+    ids = setup()
+    if not ids:
+        return
+    _, view = open_overview("timepiece")
+    pie = pie_on(view, ids["Beta one"])
+    check("pie-opens", pie is not None, "")
+    m = mark()
+    started = time.time()
+    fake("key", KEY["esc"], "sleep", 100)
+    check("closed", report_after("window-pie-closed", m) is not None, "")
+    check("gone", report_after("window-pie-gone", m) is not None, "")
+    info("closed-to-gone-seen-after", round((time.time() - started) * 1000), "ms")
+    names = [r["event"] for r in reports()[m:]]
+    check("gone-after-closed", "window-pie-gone" in names and names.index("window-pie-gone") > names.index("window-pie-closed"), json.dumps(names))
+
+
 def case_pie():
     """The window pie inside the overview: its slices act on the window."""
     ids = setup(desktop_entries=True)

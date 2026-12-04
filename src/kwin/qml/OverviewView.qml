@@ -902,13 +902,18 @@ FocusScope {
         onClosed: {
             view.pieEvent("window-pie-closed", { longestGap: Math.round(view.longestGap) });
             if (Shared.flipPieOpen) {
-                // A pie from Alt+Tab: the overview goes with it.
-                Shared.flipPieOpen = false;
-                view.done();
-                return;
+                return; // the overview goes with it, once it is gone
             }
             view.forceActiveFocus();
             view.refresh();
+        }
+        onGone: {
+            view.pieEvent("window-pie-gone", {});
+            if (Shared.flipPieOpen) {
+                // A pie from Alt+Tab: the overview goes with it.
+                Shared.flipPieOpen = false;
+                view.done();
+            }
         }
         onGroupWith: window => {
             view.setMode("custom");
