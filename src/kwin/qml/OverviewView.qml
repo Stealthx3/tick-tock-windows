@@ -526,31 +526,53 @@ FocusScope {
         onClicked: view.spreadKey !== "" ? view.setSpread("") : view.done()
     }
 
-    // The group mode switch (plate wov-tray). Labels from the case study, p. 54.
-    Row {
+    // The group mode switch (plate wov-tray): a pill whose amber thumb slides
+    // to the chosen mode (motion studies, ovtray; duration PLACEHOLDER, the
+    // 160 ms of the names). Labels from the case study, p. 54.
+    Rectangle {
         id: modeSwitch
         opacity: view.openFade
         anchors.top: parent.top
         anchors.topMargin: 24
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 28
-        Repeater {
-            id: modeRepeater
-            model: [["app", "By app"], ["tile-sets", "Tile sets"], ["custom", "Custom"], ["ungrouped", "Ungrouped"]]
-            delegate: Column {
-                required property var modelData
-                readonly property string mode: modelData[0]
-                spacing: 4
-                Text {
-                    text: modelData[1]
-                    color: Look.label
-                    font.pixelSize: 15
-                    MouseArea { anchors.fill: parent; onClicked: view.setMode(modelData[0]) }
-                }
-                Rectangle {
-                    width: parent.width; height: 3; radius: 1.5
-                    color: view.amber
-                    visible: Shared.groupMode === modelData[0]
+        width: modeRow.width + 8
+        height: modeRow.height + 8
+        radius: height / 2
+        color: Look.alpha(Look.surface, 0.9)
+        border.color: Look.alpha(Look.label, 0.1)
+        Rectangle {
+            id: thumb
+            readonly property Item at: modeRepeater.count === 4 ? modeRepeater.itemAt(Math.max(0, ["app", "tile-sets", "custom", "ungrouped"].indexOf(Shared.groupMode))) : null
+            x: modeRow.x + (at ? at.x : 0)
+            y: modeRow.y
+            width: at ? at.width : 0
+            height: modeRow.height
+            radius: height / 2
+            color: view.amber
+            Behavior on x { NumberAnimation { duration: view.nameFadeMs * view.speed; easing.type: Easing.InOutCubic } }
+            Behavior on width { NumberAnimation { duration: view.nameFadeMs * view.speed; easing.type: Easing.InOutCubic } }
+        }
+        Row {
+            id: modeRow
+            x: 4
+            y: 4
+            Repeater {
+                id: modeRepeater
+                model: [["app", "By app"], ["tile-sets", "Tile sets"], ["custom", "Custom"], ["ungrouped", "Ungrouped"]]
+                delegate: Item {
+                    required property var modelData
+                    readonly property string mode: modelData[0]
+                    width: modeName.implicitWidth + 32
+                    height: modeName.implicitHeight + 12
+                    Text {
+                        id: modeName
+                        anchors.centerIn: parent
+                        text: modelData[1]
+                        color: Shared.groupMode === parent.mode ? Look.surface : Look.label
+                        font.pixelSize: 14
+                        font.bold: true
+                    }
+                    MouseArea { anchors.fill: parent; onClicked: view.setMode(parent.mode) }
                 }
             }
         }
@@ -560,7 +582,9 @@ FocusScope {
         anchors.top: modeSwitch.bottom
         anchors.topMargin: 10
         anchors.horizontalCenter: parent.horizontalCenter
-        visible: view.filterText !== ""
+        opacity: view.filterText !== "" ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: (view.filterText !== "" ? 140 : 160) * view.speed } }
         width: Math.max(160, filterLabel.implicitWidth + 32)
         height: filterLabel.implicitHeight + 14
         radius: height / 2
@@ -573,7 +597,7 @@ FocusScope {
         id: groupLayout
         anchors.fill: parent
         anchors.topMargin: 90
-        anchors.bottomMargin: view.spreadKey !== "" ? parent.height * 0.75 : 40
+        anchors.bottomMargin: view.spreadKey !== "" ? parent.height * 0.75 : view.customMode ? 80 : 50
         anchors.leftMargin: 40
         anchors.rightMargin: 40
         placementMode: ExpoLayout.Rows
@@ -611,7 +635,7 @@ FocusScope {
                     objectName: "group:" + cell.modelData.key
                     dropTarget: view.dropKey === cell.modelData.key
                     // PLACEHOLDER wording: the plate shows a name for the drop.
-                    dropText: cell.modelData.kind === "custom" ? "Join " + cell.modelData.name : "New group with " + cell.modelData.name
+                    dropText: cell.modelData.kind === "custom" ? "Add to " + cell.modelData.name : "New group with " + cell.modelData.name
                     onClicked: (window, button) => {
                         if (Shared.flipping) {
                             // While Alt+Tab is up the flip ends on the window.
@@ -644,12 +668,75 @@ FocusScope {
         }
     }
 
+    // The spread's header (plate wov-spread): back, the group's name and count.
+    Row {
+        visible: view.spreadKey !== ""
+        x: 40
+        y: 70
+        spacing: 14
+        Rectangle {
+            width: backText.implicitWidth + 32
+            height: 28
+            radius: 14
+            color: Look.alpha(Look.surface, 0.9)
+            border.color: Look.alpha(Look.label, 0.1)
+            Text { id: backText; anchors.centerIn: parent; color: Look.label; font.bold: true; text: "\u2039 All groups" }
+            MouseArea { anchors.fill: parent; onClicked: view.setSpread("") }
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            color: Look.label
+            font.pixelSize: 20
+            font.bold: true
+            text: view.spreadGroup ? view.spreadGroup.name : ""
+        }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            color: Look.alpha(Look.label, 0.6)
+            text: view.spreadGroup ? view.spreadGroup.windows.length + " windows \u00B7 most recent first" : ""
+        }
+    }
+    Text {
+        visible: view.spreadKey !== ""
+        x: 40
+        anchors.bottom: shrunkRow.top
+        anchors.bottomMargin: 16
+        color: Look.alpha(Look.label, 0.5)
+        font.pixelSize: 11
+        font.bold: true
+        font.letterSpacing: 2
+        text: "OTHER GROUPS"
+    }
+    // What the pointer can do here (the plates' hint pill).
+    Rectangle {
+        id: hint
+        opacity: view.openFade
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 8
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: hintText.implicitWidth + 40
+        height: hintText.implicitHeight + 10
+        radius: height / 2
+        color: Look.alpha(Look.surface, 0.9)
+        border.color: Look.alpha(Look.label, 0.1)
+        Text {
+            id: hintText
+            anchors.centerIn: parent
+            color: Look.label
+            font.pixelSize: 12
+            text: Shared.flipping ? "Release Alt to switch to the raised window"
+                : view.spreadKey !== "" ? "Click a window to switch \u00B7 right-click or press and hold for its pie"
+                : view.customMode ? "Drop a window on a group to join it \u00B7 on another window to start a group \u00B7 double-click a group name to rename it"
+                : "Click a group to spread it \u00B7 drag a window onto another to group \u00B7 Esc closes"
+        }
+    }
+
     // A spread group: its windows in a row, most recent first (plate wov-spread).
     ExpoLayout {
         id: spreadLayout
         anchors.fill: parent
-        anchors.topMargin: 90
-        anchors.bottomMargin: parent.height * 0.25
+        anchors.topMargin: 110
+        anchors.bottomMargin: parent.height * 0.3
         anchors.leftMargin: 40
         anchors.rightMargin: 40
         placementMode: ExpoLayout.Rows
@@ -670,6 +757,7 @@ FocusScope {
                     parent: wcell
                     windows: [wcell.modelData]
                     name: wcell.modelData.caption
+                    plain: true
                     speed: view.speed
                     origin: Qt.point(spreadLayout.x + wcell.x, spreadLayout.y + wcell.y)
                     nameFadeMs: view.nameFadeMs
@@ -696,7 +784,7 @@ FocusScope {
     Row {
         id: shrunkRow
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 30
+        anchors.bottomMargin: 44
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 24
         visible: view.spreadKey !== ""
@@ -727,14 +815,14 @@ FocusScope {
         visible: view.customMode
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 6
-        width: 180
-        height: 30
+        anchors.bottomMargin: 40
+        width: 220
+        height: 34
         radius: 6
         color: Look.alpha(Look.label, view.dropKey === "new" ? 0.2 : 0.06)
         border.width: view.dropKey === "new" ? 3 : 1
         border.color: view.dropKey === "new" ? view.amber : Look.alpha(Look.label, 0.4)
-        Text { anchors.centerIn: parent; color: Look.label; text: "New group" }
+        Text { anchors.centerIn: parent; color: Look.label; text: "+  Drop here for a new group" }
     }
 
     // The window being dragged: it lifts, grows 3% and leans, and follows the
