@@ -250,7 +250,14 @@ def open_overview(source):
     dbus("ShowOverview", "string:" + source)
     opened = report_after("overview-opened", m)
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0)
+    if os.environ.get("TICKTOCK_TEST_SHOTS"):
+        time.sleep(1.5)
+        _shots.append(1)
+        shot("overview-%s-%d" % (os.environ["TT_CASE"], len(_shots)))
     return opened, view
+
+
+_shots = []
 
 
 def close_overview():
