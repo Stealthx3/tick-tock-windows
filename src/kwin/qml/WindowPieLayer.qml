@@ -20,6 +20,7 @@ Item {
     signal opened(var info)
     signal ran(var action, string result)
     signal closed()
+    signal gone() // the close motion has played
     signal groupWith(var window)
     signal ungroup(var window)
     signal hostAction(var action)
@@ -54,6 +55,7 @@ Item {
         function onOpened(info) { layer.opened(info); }
         function onRan(action, result) { layer.ran(action, result); }
         function onPieClosed() { layer.closed(); }
+        function onPieGone() { layer.gone(); }
         function onGroupWith(window) { layer.groupWith(window); }
         function onUngroup(window) { layer.ungroup(window); }
         function onHostAction(action) { layer.hostAction(action); }

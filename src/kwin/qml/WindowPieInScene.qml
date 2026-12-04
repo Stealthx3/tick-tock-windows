@@ -23,6 +23,9 @@ Item {
     signal opened(var info)
     signal ran(var action, string result)
     signal pieClosed()
+    // The pie's close motion has played (the engine's PieView.closeFinished):
+    // only now may its surface go. Not emitted if it is summoned again first.
+    signal pieGone()
     signal groupWith(var window)
     signal ungroup(var window)
     signal hostAction(var action)
@@ -146,15 +149,35 @@ Item {
         }
     }
 
+    // The pie's PieView. INTERIM: ContextPie does not forward closing and
+    // closeFinished yet, so it is found among its children. With an engine
+    // that has neither, the pie goes as soon as it closes.
+    readonly property Item view: {
+        for (var i = 0; i < cp.children.length; ++i) {
+            if (cp.children[i].closeFinished !== undefined) {
+                return cp.children[i];
+            }
+        }
+        return null;
+    }
+    Connections {
+        target: scene.view
+        ignoreUnknownSignals: true
+        function onCloseFinished() { scene.pieGone(); }
+    }
+
     ContextPie {
         id: cp
         anchors.fill: parent
-        visible: open
+        visible: open || (scene.view !== null && scene.view.closing)
         onActivated: (path, actionType, args) => scene.run(actionType, args, undefined)
         onToggled: (path, checked, actionType, args) => scene.run(actionType, args, checked)
         onClosed: {
             scene.target = null;
             scene.pieClosed();
+            if (!scene.view) {
+                scene.pieGone();
+            }
         }
     }
 }
