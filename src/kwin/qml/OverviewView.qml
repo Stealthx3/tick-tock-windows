@@ -518,7 +518,7 @@ FocusScope {
     }
     Rectangle {
         anchors.fill: parent
-        color: Look.surface // PLACEHOLDER: the theme's surface as the dim
+        color: Look.dim
         opacity: 0.55
     }
     MouseArea {
@@ -538,8 +538,8 @@ FocusScope {
         width: modeRow.width + 8
         height: modeRow.height + 8
         radius: height / 2
-        color: Look.alpha(Look.surface, 0.9)
-        border.color: Look.alpha(Look.label, 0.1)
+        color: Look.plate
+        border.color: Look.plateBorder
         Rectangle {
             id: thumb
             readonly property Item at: modeRepeater.count === 4 ? modeRepeater.itemAt(Math.max(0, ["app", "tile-sets", "custom", "ungrouped"].indexOf(Shared.groupMode))) : null
@@ -568,7 +568,7 @@ FocusScope {
                         id: modeName
                         anchors.centerIn: parent
                         text: modelData[1]
-                        color: Shared.groupMode === parent.mode ? Look.surface : Look.label
+                        color: Shared.groupMode === parent.mode ? Look.onAccent : Look.label
                         font.pixelSize: 14
                         font.bold: true
                     }
@@ -678,8 +678,8 @@ FocusScope {
             width: backText.implicitWidth + 32
             height: 28
             radius: 14
-            color: Look.alpha(Look.surface, 0.9)
-            border.color: Look.alpha(Look.label, 0.1)
+            color: Look.plate
+            border.color: Look.plateBorder
             Text { id: backText; anchors.centerIn: parent; color: Look.label; font.bold: true; text: "\u2039 All groups" }
             MouseArea { anchors.fill: parent; onClicked: view.setSpread("") }
         }
@@ -717,8 +717,8 @@ FocusScope {
         width: hintText.implicitWidth + 40
         height: hintText.implicitHeight + 10
         radius: height / 2
-        color: Look.alpha(Look.surface, 0.9)
-        border.color: Look.alpha(Look.label, 0.1)
+        color: Look.plate
+        border.color: Look.plateBorder
         Text {
             id: hintText
             anchors.centerIn: parent

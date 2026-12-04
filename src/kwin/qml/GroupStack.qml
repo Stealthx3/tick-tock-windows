@@ -161,9 +161,9 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -5
                 color: "transparent"
-                radius: 14
+                radius: Look.glowRadius
                 border.width: 5
-                border.color: Look.alpha(stack.amber, 0.22)
+                border.color: Look.glow
                 visible: edge.visible
             }
             Rectangle {
@@ -171,7 +171,7 @@ Item {
                 anchors.fill: parent
                 anchors.margins: -2
                 color: "transparent"
-                radius: 10
+                radius: Look.cardRadius
                 border.width: 2
                 border.color: stack.amber
                 visible: card.raised || (card.front && stack.aimed)
@@ -181,7 +181,7 @@ Item {
                 visible: card.raised
                 width: parent.width
                 height: Math.max(20, stack.peek * 2)
-                radius: 10
+                radius: Look.cardRadius
                 color: stack.amber
                 Text {
                     anchors.fill: parent
@@ -191,7 +191,7 @@ Item {
                     elide: Text.ElideRight
                     font.bold: true
                     font.pixelSize: 12
-                    color: Look.surface
+                    color: Look.onAccent
                     text: card.window ? card.window.caption : ""
                 }
             }
@@ -207,7 +207,7 @@ Item {
                 scale: card.window && card.window.keepAbove ? 1 : 0
                 visible: scale > 0
                 Behavior on scale { NumberAnimation { duration: 160 * stack.speed; easing.type: Easing.OutBack } }
-                Text { anchors.centerIn: parent; text: "\u25B2"; font.pixelSize: 10; color: Look.surface }
+                Text { anchors.centerIn: parent; text: "\u25B2"; font.pixelSize: 10; color: Look.onAccent }
             }
             MouseArea {
                 anchors.fill: parent
@@ -232,6 +232,7 @@ Item {
         anchors.fill: parent
         anchors.margins: -12
         z: 200
+        radius: Look.dropFrameRadius
         stroke: stack.amber
         fill: Look.alpha(stack.amber, 0.06)
         lineWidth: 2.5
@@ -244,7 +245,7 @@ Item {
             height: dropName.implicitHeight + 8
             radius: height / 2
             color: stack.amber
-            Text { id: dropName; anchors.centerIn: parent; font.bold: true; color: Look.surface; text: stack.dropText }
+            Text { id: dropName; anchors.centerIn: parent; font.bold: true; color: Look.onAccent; text: stack.dropText }
         }
     }
 
@@ -258,9 +259,26 @@ Item {
             opacity: stack.nameOpacity
             spacing: 10
             x: stack.plain ? Math.max(0, (parent.width - width) / 2) : 0
+            // The group's badge (plate wov-tray), in the theme's badge colors.
+            Rectangle {
+                id: badge
+                visible: !stack.plain && Look.badges.length > 0 && stack.name !== ""
+                anchors.verticalCenter: nameText.verticalCenter
+                width: visible ? 22 : 0
+                height: 22
+                radius: 7
+                color: visible ? Look.badge(stack.name) : "transparent"
+                Text {
+                    anchors.centerIn: parent
+                    font.pixelSize: 11
+                    font.bold: true
+                    color: Look.dim
+                    text: stack.name.charAt(0).toUpperCase()
+                }
+            }
             Text {
                 id: nameText
-                width: Math.min(implicitWidth, stack.width - (chip.visible ? chip.width + 10 : 0))
+                width: Math.min(implicitWidth, stack.width - (chip.visible ? chip.width + 10 : 0) - (badge.visible ? badge.width + 10 : 0))
                 elide: Text.ElideRight
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
@@ -274,7 +292,7 @@ Item {
                 width: count.implicitWidth + 18
                 height: count.implicitHeight + 4
                 radius: height / 2
-                color: Look.alpha(Look.label, 0.1)
+                color: Look.chip
                 Text {
                     id: count
                     anchors.centerIn: parent

@@ -7,9 +7,9 @@
 // still loads the overview and the deck, in Ember's colors (the values below,
 // from tick-tock-themes' themes/ember/theme.json).
 //
-// PLACEHOLDER mapping (no document gives the overview's tokens yet): the
-// attention amber is the theme's accent, text is its label, and the dim behind
-// the overview and the deck is its surface.
+// The overview's own tokens are the theme's `overview` section (themes#64:
+// ActiveTheme.theme.overview). Without it, and with the Plasma colors, they are
+// derived from the accent, text (windowText) and surface (window).
 pragma Singleton
 
 import QtQuick
@@ -24,6 +24,28 @@ QtObject {
     readonly property color accent: theme ? theme.palette.accent : "#ffb23f"
     readonly property color label: theme ? theme.palette.windowText : "#e9edf3"
     readonly property color surface: theme ? theme.palette.window : "#0e1118"
+
+    // The theme's `overview` section, {} without one.
+    readonly property var tokens: theme ? theme.overview : ({})
+    readonly property color dim: tokens.dim !== undefined ? tokens.dim : surface
+    readonly property color plate: tokens.card !== undefined ? tokens.card : alpha(surface, 0.9)
+    readonly property color plateBorder: tokens.cardBorder !== undefined ? tokens.cardBorder : alpha(label, 0.1)
+    readonly property color glow: tokens.glow !== undefined ? tokens.glow : alpha(accent, 0.22)
+    readonly property color chip: tokens.chip !== undefined ? tokens.chip : alpha(label, 0.1)
+    readonly property color onAccent: tokens.dim !== undefined && theme.accentLabel !== undefined ? theme.accentLabel : surface
+    readonly property var badges: tokens.badges !== undefined ? tokens.badges : []
+    readonly property real cardRadius: tokens.cardRadius !== undefined ? tokens.cardRadius : 10
+    readonly property real glowRadius: tokens.glowRadius !== undefined ? tokens.glowRadius : 14
+    readonly property real dropFrameRadius: tokens.dropFrameRadius !== undefined ? tokens.dropFrameRadius : 16
+
+    // A group's badge color: the same name, the same color.
+    function badge(name) {
+        var h = 0;
+        for (var i = 0; i < name.length; ++i) {
+            h = (h * 31 + name.charCodeAt(i)) % 65521;
+        }
+        return badges[h % badges.length];
+    }
 
     // A token at another opacity.
     function alpha(c, a) {
@@ -46,6 +68,9 @@ QtObject {
                 + "QtObject {\n"
                 + "    readonly property QtObject palette: ThemePalette {}\n"
                 + "    function setSource(s) { ActiveTheme.source = s; }\n"
+                + "    readonly property var t: ActiveTheme.source === 'plasma' ? undefined : ActiveTheme.theme\n"
+                + "    readonly property var overview: t && t.overview ? t.overview : ({})\n"
+                + "    readonly property var accentLabel: t && t.colors ? t.colors.accentLabel : undefined\n"
                 + "}\n", look, "TickTockWindowsLook");
         } catch (e) {
             console.info("tick-tock-windows: no org.ticktock.themes, Ember's colors:", e.message || e);
