@@ -378,6 +378,7 @@ FocusScope {
     // anything blocked that thread. Reported with every pie closing.
     property real lastTick: 0
     property real longestGap: 0
+    property real closedAt: 0
     Timer {
         interval: 10
         repeat: true
@@ -900,6 +901,7 @@ FocusScope {
         }
         onRan: (action, result) => view.pieEvent("action", { type: action.type, window: action.window, side: action.side || "", checked: action.checked, result: result, from: "overview" })
         onClosed: {
+            view.closedAt = Date.now();
             view.pieEvent("window-pie-closed", { longestGap: Math.round(view.longestGap) });
             if (Shared.flipPieOpen) {
                 return; // the overview goes with it, once it is gone
@@ -908,7 +910,7 @@ FocusScope {
             view.refresh();
         }
         onGone: {
-            view.pieEvent("window-pie-gone", {});
+            view.pieEvent("window-pie-gone", { after: Math.round(Date.now() - view.closedAt) });
             if (Shared.flipPieOpen) {
                 // A pie from Alt+Tab: the overview goes with it.
                 Shared.flipPieOpen = false;

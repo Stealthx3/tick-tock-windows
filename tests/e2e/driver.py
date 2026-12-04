@@ -436,11 +436,11 @@ def case_closing():
     pie = pie_on(view, ids["Beta one"])
     check("pie-opens", pie is not None, "")
     m = mark()
-    started = time.time()
     fake("key", KEY["esc"], "sleep", 100)
     check("closed", report_after("window-pie-closed", m) is not None, "")
-    check("gone", report_after("window-pie-gone", m) is not None, "")
-    info("closed-to-gone-seen-after", round((time.time() - started) * 1000), "ms")
+    gone = report_after("window-pie-gone", m)
+    # The look's close motion: later than the closing, within the engine's cap.
+    check("gone", gone is not None and 50 <= gone.get("after", 0) <= 2200, json.dumps(gone))
     names = [r["event"] for r in reports()[m:]]
     check("gone-after-closed", "window-pie-gone" in names and names.index("window-pie-gone") > names.index("window-pie-closed"), json.dumps(names))
 
