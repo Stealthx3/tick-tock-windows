@@ -102,6 +102,15 @@ Item {
     opacity: dimmed ? 0.25 : 1
     Behavior on opacity { NumberAnimation { duration: 140 * stack.speed } } // motion studies: 140 ms (guess)
 
+    // The gap between a tile set's windows picks the set too.
+    MouseArea {
+        anchors.fill: parent
+        anchors.bottomMargin: stack.labelHeight
+        enabled: stack.tiled
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: mouse => stack.clicked(stack.windows[0], mouse.button)
+    }
+
     Repeater {
         model: stack.shown
         delegate: Item {
