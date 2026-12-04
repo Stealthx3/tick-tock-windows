@@ -9,3 +9,4 @@ OverviewView 0.1 OverviewView.qml
 WindowPieLayer 0.1 WindowPieLayer.qml
 Actions 0.1 actions.js
 Grouping 0.1 grouping.js
+ReaderBridge 0.1 ReaderBridge.qml

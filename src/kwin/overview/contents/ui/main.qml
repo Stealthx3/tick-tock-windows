@@ -35,6 +35,16 @@ KWin.SceneEffect {
         if (visible) {
             return;
         }
+        TT.Shared.fetchScreenReader(); // for the next opening
+        if (TT.Shared.screenReader) {
+            readerBridge.flipping = way === "alttab";
+            readerBridge.show(way);
+            return;
+        }
+        openHere(way);
+    }
+
+    function openHere(way) {
         source = way;
         TT.Shared.fetchSpeeds();
         visible = true;
@@ -72,6 +82,13 @@ KWin.SceneEffect {
     }
 
     TT.Reporter { id: reporter }
+
+    // While a screen reader runs, the host's list instead of the overview
+    // (docs/decisions.md, 2026-12-03).
+    TT.ReaderBridge {
+        id: readerBridge
+        onFailed: way => effect.openHere(way)
+    }
 
     // Alt+Tab opens this overview and its cards flip here (rules 5.15 to
     // 5.17): KWin's TabBox runs the keys, the TabBox package (src/kwin/deck)

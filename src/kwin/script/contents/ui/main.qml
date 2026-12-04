@@ -58,6 +58,18 @@ Item {
                 reporter.send("theme", { tag: a.tag || "", themed: TT.Look.themed, accent: String(TT.Look.accent) });
                 continue;
             }
+            if (a.type === "overview.mode") {
+                TT.Shared.groupMode = a.mode;
+                showOverview.arguments = ["reader-mode"];
+                showOverview.call();
+                continue;
+            }
+            if (a.type === "window.join-group") {
+                TT.Shared.pendingGroupWith = "";
+                TT.Shared.regroup(a.window, a.target, TT.Shared.shownWindows(null, null));
+                reporter.send("grouped", { window: a.window, target: a.target });
+                continue;
+            }
             if (a.type === "window.group-with" || a.type === "window.ungroup") {
                 // From the title bar's window pie: grouping lives in the
                 // overview's state (Shared). Group with… opens the overview
@@ -69,6 +81,7 @@ Item {
                 } else if (gw) {
                     TT.Shared.groupMode = "custom";
                     TT.Shared.pendingGroupWith = a.window;
+                    showOverview.arguments = ["group-with"];
                     showOverview.call();
                 }
                 reporter.send("action", { type: a.type, window: a.window || "", tag: a.tag || "", result: gw ? "ok" : "no-window" });
@@ -97,7 +110,6 @@ Item {
         path: "/Windows"
         dbusInterface: "org.ticktock.Windows"
         method: "ShowOverview"
-        arguments: ["group-with"]
     }
     KWin.DBusCall {
         id: hostAction
@@ -137,6 +149,7 @@ Item {
         onActivated: {
             take.call();
             TT.Shared.pushGroups();
+            TT.Shared.fetchScreenReader();
         }
     }
 

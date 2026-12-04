@@ -64,9 +64,12 @@ KWin.TabBoxSwitcher {
         reporter.send(visible ? "deck-opened" : "deck-closed", { count: tabBox.model ? tabBox.model.rowCount() : 0 });
     }
     onCurrentIndexChanged: {
-        TT.Shared.flipSelected = selectedId;
+        // Read here, not from selectedId: its binding may not have caught up
+        // when this handler runs.
+        var selected = currentIndex >= 0 && currentIndex < order.length ? order[currentIndex] : "";
+        TT.Shared.flipSelected = selected;
         if (visible) {
-            reporter.send("deck-flip", { index: currentIndex, window: selectedId });
+            reporter.send("deck-flip", { index: currentIndex, window: selected });
         }
     }
     Connections {

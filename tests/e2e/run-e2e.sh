@@ -32,6 +32,17 @@ if [ "$CASE" = titlebar ] && [ ! -x "${TICKTOCK_TEST_CONTEXTPIES:-}" ]; then
     echo "skipped: no tick-tock-context-pies (TICKTOCK_TEST_CONTEXTPIES)"
     exit 77
 fi
+# The case "reader" checks the screen-reader list over AT-SPI with the pie
+# engine's survey tool (its tests/e2e/atspi-walk.py; lab-deps.sh clones it, or
+# TICKTOCK_ATSPI_WALK). Needs at-spi2-core and python-gobject.
+if [ "$CASE" = reader ]; then
+    walk="${TICKTOCK_ATSPI_WALK:-$SRC/build-lab/deps/src/tick-tock-pie-engine/tests/e2e/atspi-walk.py}"
+    if [ ! -f "$walk" ] || ! python3 -c 'import gi; gi.require_version("Atspi", "2.0")' 2>/dev/null; then
+        echo "skipped: no atspi-walk.py (TICKTOCK_ATSPI_WALK) or no python-gobject"
+        exit 77
+    fi
+    export TT_WALK="$walk" QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
+fi
 if [ ! -e /dev/dri/renderD128 ]; then
     echo "skipped: no render node (/dev/dri/renderD128)"
     exit 77

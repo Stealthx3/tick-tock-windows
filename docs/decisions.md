@@ -2,6 +2,12 @@
 
 The maintainer's decisions for tick-tock-windows, as relayed by the integration session (tick-tock-shell). The full lists are in the shell's planning notes ("Decisions-answered-2026-12-01"); `docs/status.md` says where each one is built.
 
+## 2026-12-03: screen readers and the overview (interim mode)
+
+A screen reader cannot reach anything inside KWin's overview effect (its tree for KWin is empty). The maintainer chose to build an interim screen-reader mode here, and not to file the gap upstream: while a screen reader runs, the overview steps aside and a window list from a Tick-Tock process opens over the desktop, speaks groups and windows as the aim moves, and covers Alt+Tab too. With no screen reader, nothing changes.
+
+Built as a list, not a pie (the decision allowed either), with the window pie's own categories as each window's actions.
+
 ## 2026-12-01: M5 signed off
 
 The maintainer signed off milestone M5 for this project and accepted the four defaults this project proposed:

@@ -16,8 +16,9 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("tick-tock-windows"));
-    // A service with no windows: a finished KJob (New window's launcher)
-    // releases Qt's quit lock and would otherwise end the program.
+    // A service: neither a finished KJob (New window's launcher releases Qt's
+    // quit lock) nor the closing of the screen-reader list ends the program.
+    app.setQuitOnLastWindowClosed(false);
     QCoreApplication::setQuitLockEnabled(false);
 
     // New window looks apps up in KService; bring its cache up to date now,
