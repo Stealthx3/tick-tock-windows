@@ -131,7 +131,14 @@ Item {
             y: restY - (lifted ? stack.peek * 2.5 : 0)
             rotation: lifted ? -2 : 0 // "leans slightly" (plate wov-alttab); PLACEHOLDER angle
             z: front ? 100 : 50 - index
-            transformOrigin: Item.BottomLeft
+            transformOrigin: Item.Center
+            antialiasing: true
+            // The lean rotates the thumbnail's quad, whose edges Qt does not
+            // smooth: while leaning the card renders to a 4x multisampled
+            // layer of its own (card only, never the window).
+            layer.enabled: rotation !== 0
+            layer.smooth: true
+            layer.samples: 4
 
             // Motion studies (alttab) and the decision log: 60 ms to rise and
             // 60 ms to drop, overlapping by 40 ms (authored; the maintainer's
@@ -153,6 +160,8 @@ Item {
 
             KWin.WindowThumbnail {
                 anchors.fill: parent
+                smooth: true
+                antialiasing: true
                 client: card.window
             }
             // The aimed or raised card: an amber edge in a soft glow (plates
@@ -162,6 +171,7 @@ Item {
                 anchors.margins: -5
                 color: "transparent"
                 radius: Look.glowRadius
+                antialiasing: true
                 border.width: 5
                 border.color: Look.glow
                 visible: edge.visible
@@ -172,6 +182,7 @@ Item {
                 anchors.margins: -2
                 color: "transparent"
                 radius: Look.cardRadius
+                antialiasing: true
                 border.width: 2
                 border.color: stack.amber
                 visible: card.raised || (card.front && stack.aimed)
@@ -182,6 +193,7 @@ Item {
                 width: parent.width
                 height: Math.max(20, stack.peek * 2)
                 radius: Look.cardRadius
+                antialiasing: true
                 color: stack.amber
                 Text {
                     anchors.fill: parent
@@ -201,6 +213,7 @@ Item {
                 width: 22
                 height: 22
                 radius: 11
+                antialiasing: true
                 x: parent.width - 16
                 y: -6
                 color: stack.amber
@@ -233,6 +246,7 @@ Item {
         anchors.margins: -12
         z: 200
         radius: Look.dropFrameRadius
+        antialiasing: true
         stroke: stack.amber
         fill: Look.alpha(stack.amber, 0.06)
         lineWidth: 2.5
@@ -244,6 +258,7 @@ Item {
             width: dropName.implicitWidth + 24
             height: dropName.implicitHeight + 8
             radius: height / 2
+            antialiasing: true
             color: stack.amber
             Text { id: dropName; anchors.centerIn: parent; font.bold: true; color: Look.onAccent; text: stack.dropText }
         }
@@ -267,6 +282,7 @@ Item {
                 width: visible ? 22 : 0
                 height: 22
                 radius: 7
+                antialiasing: true
                 color: visible ? Look.badge(stack.name) : "transparent"
                 Text {
                     anchors.centerIn: parent
@@ -292,6 +308,7 @@ Item {
                 width: count.implicitWidth + 18
                 height: count.implicitHeight + 4
                 radius: height / 2
+                antialiasing: true
                 color: Look.chip
                 Text {
                     id: count

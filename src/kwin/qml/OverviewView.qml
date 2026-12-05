@@ -539,6 +539,7 @@ FocusScope {
         width: modeRow.width + 8
         height: modeRow.height + 8
         radius: height / 2
+        antialiasing: true
         color: Look.plate
         border.color: Look.plateBorder
         Rectangle {
@@ -549,6 +550,7 @@ FocusScope {
             width: at ? at.width : 0
             height: modeRow.height
             radius: height / 2
+            antialiasing: true
             color: view.amber
             Behavior on x { NumberAnimation { duration: view.nameFadeMs * view.speed; easing.type: Easing.InOutCubic } }
             Behavior on width { NumberAnimation { duration: view.nameFadeMs * view.speed; easing.type: Easing.InOutCubic } }
@@ -589,6 +591,7 @@ FocusScope {
         width: Math.max(160, filterLabel.implicitWidth + 32)
         height: filterLabel.implicitHeight + 14
         radius: height / 2
+        antialiasing: true
         color: Look.alpha(Look.label, 0.12)
         Text { id: filterLabel; anchors.centerIn: parent; color: Look.label; text: view.filterText }
     }
@@ -679,6 +682,7 @@ FocusScope {
             width: backText.implicitWidth + 32
             height: 28
             radius: 14
+            antialiasing: true
             color: Look.plate
             border.color: Look.plateBorder
             Text { id: backText; anchors.centerIn: parent; color: Look.label; font.bold: true; text: "\u2039 All groups" }
@@ -718,6 +722,7 @@ FocusScope {
         width: hintText.implicitWidth + 40
         height: hintText.implicitHeight + 10
         radius: height / 2
+        antialiasing: true
         color: Look.plate
         border.color: Look.plateBorder
         Text {
@@ -820,6 +825,7 @@ FocusScope {
         width: 220
         height: 34
         radius: 6
+        antialiasing: true
         color: Look.alpha(Look.label, view.dropKey === "new" ? 0.2 : 0.06)
         border.width: view.dropKey === "new" ? 3 : 1
         border.color: view.dropKey === "new" ? view.amber : Look.alpha(Look.label, 0.4)
@@ -838,6 +844,12 @@ FocusScope {
         y: view.dragPos.y - height / 2
         scale: visible ? 1.03 : 1
         rotation: visible ? -2 : 0
+        transformOrigin: Item.Center
+        smooth: true
+        antialiasing: true
+        layer.enabled: visible
+        layer.smooth: true
+        layer.samples: 4
         Behavior on scale { NumberAnimation { duration: 120 * view.speed } }
         Behavior on rotation { NumberAnimation { duration: 120 * view.speed } }
     }
@@ -853,6 +865,7 @@ FocusScope {
         width: 320
         height: 40
         radius: 20
+        antialiasing: true
         color: Look.alpha(Look.surface, 0.92)
         border.color: view.amber
         TextInput {
