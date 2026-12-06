@@ -167,6 +167,14 @@ void WindowsService::RunAction(const QString &actionJson)
     invokeKWinShortcut(DoorbellShortcut);
 }
 
+void WindowsService::CrashForTests()
+{
+    if (qEnvironmentVariableIsSet("TICKTOCK_WINDOWS_TEST_CRASH")) {
+        volatile int *nothing = nullptr;
+        *nothing = 1;
+    }
+}
+
 void WindowsService::ringDoorbell()
 {
     invokeKWinShortcut(DoorbellShortcut);
