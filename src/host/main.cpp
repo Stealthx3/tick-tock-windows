@@ -8,9 +8,14 @@
 
 #include <QDBusConnection>
 #include <QGuiApplication>
+#include <QThread>
 #include <QTimer>
 
 #include <KSycoca>
+
+#ifdef TICKTOCK_WINDOWS_HAS_KCRASH
+#include <KCrash>
+#endif
 
 int main(int argc, char **argv)
 {
@@ -20,6 +25,14 @@ int main(int argc, char **argv)
     // quit lock) nor the closing of the screen-reader list ends the program.
     app.setQuitOnLastWindowClosed(false);
     QCoreApplication::setQuitLockEnabled(false);
+#ifdef TICKTOCK_WINDOWS_HAS_KCRASH
+    // Restarted after a crash, as plasmashell and tick-tock-home are (DrKonqi
+    // still reports). Nothing needs saving: tiling and the shortcuts live in
+    // KWin, and the KWin script sends the custom groups again when the doorbell
+    // at the end of main() rings (docs/crash-recovery.md).
+    KCrash::initialize();
+    KCrash::setFlags(KCrash::AutoRestart);
+#endif
 
     // New window looks apps up in KService; bring its cache up to date now,
     // not in the middle of a D-Bus call (a rebuild takes seconds).
@@ -32,7 +45,13 @@ int main(int argc, char **argv)
         qCritical("tick-tock-windows: cannot register /Windows");
         return 1;
     }
-    if (!bus.registerService(QStringLiteral("org.ticktock.Windows"))) {
+    // After a crash KCrash starts this run while the crashed one may still own
+    // the name for a moment: wait for it to go, up to 10 s.
+    bool named = false;
+    for (int i = 0; i < 50 && !(named = bus.registerService(QStringLiteral("org.ticktock.Windows"))); ++i) {
+        QThread::msleep(200);
+    }
+    if (!named) {
         qCritical("tick-tock-windows: org.ticktock.Windows is taken");
         return 1;
     }

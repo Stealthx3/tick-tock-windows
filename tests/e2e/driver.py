@@ -1401,6 +1401,39 @@ def case_reader():
           json.dumps(a))
 
 
+def host_pid():
+    r = dbus("GetConnectionUnixProcessID", "string:org.ticktock.Windows", dest="org.freedesktop.DBus", path="/", iface="org.freedesktop.DBus")
+    return int(r.split()[-1]) if r.strip() else 0
+
+
+def case_crash():
+    """Phase 7.2: SIGSEGV on the host; KCrash restarts it, it owns its name
+    again within 5 s and does a real action (docs/crash-recovery.md)."""
+    ids = setup()
+    if not ids:
+        return
+    first = host_pid()
+    os.kill(first, 11)
+    t0 = time.time()
+    back = wait(lambda: host_pid() not in (0, first), 5)
+    check("restarted-within-5s", back, "pid %d, %.1f s" % (host_pid(), time.time() - t0))
+    if not back:
+        return
+    opened, view = open_overview("timepiece")
+    check("overview-opens-after-restart", opened is not None and view is not None, "")
+    close_overview()
+    m = mark()
+    run_action({"type": "window.minimize", "window": ids["Beta one"]})
+    a = report_after("action", m, lambda d: d.get("type") == "window.minimize")
+    check("an-action-acts-after-restart", a is not None and a.get("result") == "ok" and windows_by_title("after")["Beta one"]["minimized"], json.dumps(a))
+    # A second crash at once: KCrash does not restart a process that dies
+    # soon after its own restart (the loop guard).
+    second = host_pid()
+    os.kill(second, 11)
+    again = wait(lambda: host_pid() not in (0, second), 5)
+    info("second-crash-restarted", again)
+
+
 def main():
     case = os.environ["TT_CASE"]
     open(RESULT, "w").close()

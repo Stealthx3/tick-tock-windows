@@ -54,6 +54,7 @@ if(TICKTOCK_BUILD_HOST)
     find_package(LayerShellQt REQUIRED) # the screen-reader list's surface
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Gui Qml Quick DBus)
     find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS KIO Service Config)
+    find_package(KF6Crash ${KF_MIN_VERSION} QUIET) # auto-restart after a crash (src/host/main.cpp)
     add_subdirectory(src/host)
     add_subdirectory(src/kwin)
 endif()
