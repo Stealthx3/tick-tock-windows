@@ -104,7 +104,7 @@ int main(int argc, char **argv)
     // at the end of main() rings (docs/crash-recovery.md).
     KCrash::initialize();
     const bool restart = restartAllowed();
-    KCrash::setFlags(restart ? KCrash::AutoRestart : KCrash::Flags());
+    KCrash::setFlags(restart ? KCrash::AutoRestart : KCrash::CrashFlags());
     KCrash::setEmergencySaveFunction(noteCrash);
 #endif
 
