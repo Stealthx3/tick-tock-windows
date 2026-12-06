@@ -51,8 +51,11 @@ fi
 if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
     home="$TICKTOCK_TEST_KEEP/$CASE"; rm -rf "$home"; mkdir -p "$home"
 else
-    home=$(mktemp -d); trap 'rm -rf "$home"' EXIT
+    home=$(mktemp -d)
 fi
+# A crash leaves drkonqi and its coredump launcher behind; end this build's.
+cleanup_drkonqi() { pkill -f "drkonqi.*--apppath $(dirname "$HOST")" 2>/dev/null; pkill -f "drkonqi-coredump-launcher.*$(dirname "$HOST")" 2>/dev/null; true; }
+if [ -z "${TICKTOCK_TEST_KEEP:-}" ]; then trap 'cleanup_drkonqi; rm -rf "$home"' EXIT; else trap cleanup_drkonqi EXIT; fi
 mkdir -p "$home/config" "$home/runtime" "$home/data/kwin/effects" "$home/data/kwin/scripts" "$home/data/kwin/tabbox" \
     "$home/state" "$home/qml/org/ticktock/windows"
 chmod 700 "$home/runtime"
