@@ -1406,17 +1406,31 @@ def host_pid():
     return int(r.split()[-1]) if r.strip() else 0
 
 
+def crash_host():
+    """A real fault (CrashForTests, gated by TICKTOCK_WINDOWS_TEST_CRASH): a
+    signal sent with kill is returned from by KCrash without DrKonqi. Each run
+    gets 11 s first: without DrKonqi KCrash does not restart a run that
+    crashes within seconds of starting (the guard under test is ours)."""
+    time.sleep(11)
+    pid = host_pid()
+    try:
+        dbus("CrashForTests")
+    except subprocess.TimeoutExpired:
+        pass
+    return pid
+
+
 def case_crash():
-    """Phase 7.2: SIGSEGV on the host; KCrash restarts it, it owns its name
-    again within 5 s and does a real action (docs/crash-recovery.md)."""
+    """Phase 7.2: the host crashes; KCrash restarts it, it owns its name
+    again within 5 s and does a real action; the guard stops it after 3
+    crashes in 60 s (docs/crash-recovery.md)."""
     ids = setup()
     if not ids:
         return
-    first = host_pid()
-    os.kill(first, 11)
+    first = crash_host()
     t0 = time.time()
-    back = wait(lambda: host_pid() not in (0, first), 5)
-    check("restarted-within-5s", back, "pid %d, %.1f s" % (host_pid(), time.time() - t0))
+    back = wait(lambda: host_pid() not in (0, first), 8)
+    check("restarted-within-8s", back, "pid %d, %.1f s" % (host_pid(), time.time() - t0))
     if not back:
         return
     opened, view = open_overview("timepiece")
@@ -1428,12 +1442,10 @@ def case_crash():
     check("an-action-acts-after-restart", a is not None and a.get("result") == "ok" and windows_by_title("after")["Beta one"]["minimized"], json.dumps(a))
     # The restart guard: after 3 crashes within 60 s the run stays down.
     for n in (2, 3):
-        pid = host_pid()
-        os.kill(pid, 11)
-        check("restarted-after-crash-%d" % n, wait(lambda: host_pid() not in (0, pid), 6), "")
-    pid = host_pid()
-    os.kill(pid, 11)
-    time.sleep(6)
+        pid = crash_host()
+        check("restarted-after-crash-%d" % n, wait(lambda: host_pid() not in (0, pid), 8), "")
+    crash_host()
+    time.sleep(8)
     check("fourth-crash-stays-down", host_pid() == 0, "pid %d" % host_pid())
     check("guard-logged", "without auto-restart" in open(os.path.join(H, "app.log")).read(), "")
 

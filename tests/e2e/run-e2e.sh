@@ -53,6 +53,7 @@ if [ -n "${TICKTOCK_TEST_KEEP:-}" ]; then
 else
     home=$(mktemp -d)
 fi
+export TICKTOCK_WINDOWS_TEST_CRASH=1 # the host's CrashForTests, for the case crash
 # A crash leaves drkonqi and its coredump launcher behind; end this build's.
 cleanup_drkonqi() { pkill -f "drkonqi.*--apppath $(dirname "$HOST")" 2>/dev/null; pkill -f "drkonqi-coredump-launcher.*$(dirname "$HOST")" 2>/dev/null; true; }
 if [ -z "${TICKTOCK_TEST_KEEP:-}" ]; then trap 'cleanup_drkonqi; rm -rf "$home"' EXIT; else trap cleanup_drkonqi EXIT; fi

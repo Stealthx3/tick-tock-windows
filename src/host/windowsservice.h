@@ -41,6 +41,11 @@ public:
     void ringDoorbell();
 
 public Q_SLOTS:
+    /// For tests only (TICKTOCK_WINDOWS_TEST_CRASH set): a real fault, as a
+    /// crash is; a signal sent with kill is not, and KCrash's handler returns
+    /// from that when DrKonqi is absent.
+    void CrashForTests();
+
     // For other components.
     /// Opens the window overview. `source` names the way in, for example
     /// "timepiece" or "home"; it only reaches the reports.
