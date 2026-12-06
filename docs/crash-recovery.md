@@ -9,4 +9,4 @@
 
 **Test:** `e2e.crash` sends SIGSEGV to the host in the nested session; it owns its name again (1.7 s on the Dell), the overview opens and a window action (minimise) acts.
 
-**Restart loop.** A second SIGSEGV straight after the restart was restarted again in the test (about 2 s). I found no loop guard in the KCrash build on the Dell, so a host that crashes at start-up would restart without end; this is reported to the integration session, not guarded here.
+**Restart guard.** KCrash restarts without end, so the host records each crash time (one epoch second per line, written from KCrash's emergency-save hook) in `$XDG_RUNTIME_DIR/tick-tock/tick-tock-windows.crashes`. A run that finds 3 crashes within 60 s logs one line ("starting without auto-restart") and starts without `AutoRestart`, so its own crash stays down; DrKonqi still reports. The file lives in the runtime directory, so it does not survive a logout. `e2e.crash` crashes the host three times (each restarts), then a fourth time and expects it to stay down.

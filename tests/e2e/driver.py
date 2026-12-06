@@ -1426,12 +1426,16 @@ def case_crash():
     run_action({"type": "window.minimize", "window": ids["Beta one"]})
     a = report_after("action", m, lambda d: d.get("type") == "window.minimize")
     check("an-action-acts-after-restart", a is not None and a.get("result") == "ok" and windows_by_title("after")["Beta one"]["minimized"], json.dumps(a))
-    # A second crash at once: KCrash does not restart a process that dies
-    # soon after its own restart (the loop guard).
-    second = host_pid()
-    os.kill(second, 11)
-    again = wait(lambda: host_pid() not in (0, second), 5)
-    info("second-crash-restarted", again)
+    # The restart guard: after 3 crashes within 60 s the run stays down.
+    for n in (2, 3):
+        pid = host_pid()
+        os.kill(pid, 11)
+        check("restarted-after-crash-%d" % n, wait(lambda: host_pid() not in (0, pid), 6), "")
+    pid = host_pid()
+    os.kill(pid, 11)
+    time.sleep(6)
+    check("fourth-crash-stays-down", host_pid() == 0, "pid %d" % host_pid())
+    check("guard-logged", "without auto-restart" in open(os.path.join(H, "app.log")).read(), "")
 
 
 def main():
