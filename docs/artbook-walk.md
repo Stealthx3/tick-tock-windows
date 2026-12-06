@@ -17,6 +17,21 @@ Plates `wov-*` and `tile-desk` (artbook ed. 5.13), against screenshots of the ov
 | `wov-tv`, `wov-xr` | Reference only | Not release 1. |
 | `tile-desk` | KWin's own | Edge and corner tiling is KWin's quick tiling (halves, quarters, top maximizes), with KWin's outline as the preview. The plate's amber dashed preview, "Left half" name and edge marks are not drawn: a theme's `outline` look could cover the preview (sent to themes); name and edge marks would need a KWin effect (**decision**). |
 
+## Close-out of the "differs" rows (2026-12-06, against main at #37)
+
+| Row | Result | Why / source |
+|---|---|---|
+| `wov-tray`: group badge is the name's initial, not an app icon | still differs | KWin's QML scene has no icon provider wired in here; a window's icon would need `Kirigami.Icon` in the effect's engine, not tried (not small). |
+| `wov-tray`: no "Type to filter windows" plate until typing | still differs, open | Plate draws it always, the motion study opens it on typing; no rule speaks and the decision logs do not cover it. Awaiting the maintainer. |
+| `wov-group`: new-group slot below the grid, not a card in it | still differs | Placeholder; the plate is the source, not rebuilt. |
+| `wov-group`: rename by double-click, plate says click | still differs | Single click already selects/opens the group; no rule speaks. |
+| `wov-group`: dragged card has no deeper shadow | still differs | Not built; a theme `overview` token for the shadow would come first. |
+| `wov-alttab`: no "Tab order" chips | still differs, open | Plate annotation or part of the screen: awaiting the maintainer. |
+| `tile-desk`: amber dashed preview | decided | "Extras (maintainer, 2026-12-04): draw KWin's tiling preview as Ember's amber dashed outline", Decisions-answered-2026-12-01.md. Drawing belongs to the theme's `outline` look (themes); not in this repo. The "Left half" name and edge marks still differ: they need a KWin effect. |
+| Motion: Alt+Tab opens the overview, 240 ms | still differs | Only the names fade in; the open motion is not built. |
+| Motion: ungrouped deal-out, one row | still differs | Cells lay out in rows. |
+| Overview colours and shapes | decided | "Overview look (maintainer)": theme `overview` section, built in #34 (themes#64). |
+
 ## Motion (timings authored; Standard plays them doubled)
 
 | Motion | Study | Built |
