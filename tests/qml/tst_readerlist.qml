@@ -105,4 +105,34 @@ TestCase {
         list.key(Qt.Key_Escape);
         compare(gone.count, 1);
     }
+
+    // W-17: the theme's colours (or the system's), and long titles elided.
+    function test_aimedRowInThemeColours() {
+        list.key(Qt.Key_Down);
+        var row = findChild(list, "row1");
+        verify(row !== null);
+        compare(String(row.color), String(list.colors.highlight));
+        compare(String(findChild(row, "label").color), String(list.colors.highlightedText));
+        compare(String(list.color), String(list.colors.window));
+        var other = findChild(list, "row0");
+        compare(String(findChild(other, "label").color), String(list.colors.windowText));
+        verify(row.border.width >= 2);
+    }
+
+    function test_longTitlesAreElided() {
+        var d = data_();
+        d.groups[1].windows[0].title = "A very long title ".repeat(30);
+        list.load(d, true);
+        wait(50);
+        var found = null;
+        for (var i = 0; i < list.rows.length; ++i) {
+            var row = findChild(list, "row" + i);
+            var label = row ? findChild(row, "label") : null;
+            if (label && label.truncated) {
+                found = label;
+                verify(label.x + label.width <= row.width);
+            }
+        }
+        verify(found !== null, "the long title is elided");
+    }
 }
