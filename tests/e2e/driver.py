@@ -144,6 +144,34 @@ def kwin_shortcut(name):
          iface="org.kde.kglobalaccel.Component")
 
 
+META_TAB = str(0x10000000 | 0x01000001)  # Qt::META | Qt::Key_Tab, as kglobalaccel sends it
+
+
+def overview_key_is_meta_tab():
+    """kglobalaccel's own answer for the overview's shortcut: Meta+Tab, and the
+    same line in the user's kglobalshortcutsrc once it has saved it."""
+    keys = dbus("shortcutKeys", "array:string:kwin,Tick-Tock Window Overview",
+                dest="org.kde.kglobalaccel", path="/kglobalaccel", iface="org.kde.KGlobalAccel")
+    if META_TAB not in keys.split():
+        return False
+    return wait(lambda: overview_key_stored().startswith("Meta+Tab,"), 5)
+
+
+def overview_key_stored():
+    try:
+        with open(os.path.join(os.environ["XDG_CONFIG_HOME"], "kglobalshortcutsrc")) as f:
+            group = ""
+            for line in f:
+                line = line.strip()
+                if line.startswith("["):
+                    group = line
+                elif group == "[kwin]" and line.startswith("Tick-Tock Window Overview="):
+                    return line.split("=", 1)[1]
+    except OSError:
+        pass
+    return ""
+
+
 ALPHA = "org.ticktock.test.alpha"
 BETA = "org.ticktock.test.beta"
 
@@ -351,7 +379,9 @@ def case_ways():
     d = report_after("overview-opened", m)
     check("shortcut-opens-the-same", d is not None and d.get("source") == "shortcut" and group_sets(d["groups"]) == want, "")
     close_overview()
-    # Its default key, Meta+Tab (decision 29/30, 2026-12-01).
+    # Its default key, Meta+Tab (decision 29/30, 2026-12-01), as kglobalaccel
+    # stored it (LW-01: a live session kept "none" and Meta+Tab typed a Tab).
+    check("meta-tab-is-stored", overview_key_is_meta_tab(), overview_key_stored())
     m = mark()
     fake("keydown", KEY["meta"], "sleep", 100, "key", KEY["tab"], "sleep", 100, "keyup", KEY["meta"], "sleep", 400)
     d = report_after("overview-opened", m)
