@@ -201,6 +201,24 @@ def case_check():
     check("restore-tile-set", not ws["Alpha one"]["minimized"] and not ws["Beta one"]["minimized"]
           and ws["Alpha one"]["active"], json.dumps({t: [w["minimized"], w["active"]] for t, w in ws.items()}))
 
+    # W-16: a window tiled on another desktop of the same screen is not part
+    # of the set, and restoring the set leaves it there.
+    run_action({"type": "window.to-new-desktop", "window": ids["Alpha two"]})
+    time.sleep(0.5)
+    run_action({"type": "window.tile", "window": ids["Alpha two"], "side": "left"})
+    time.sleep(0.5)
+    run_action({"type": "window.minimize", "window": ids["Alpha two"]})
+    run_action({"type": "window.minimize", "window": ids["Alpha one"]})
+    time.sleep(0.4)
+    ws = windows_by_title("other-desktop")
+    check("tile-set-stays-on-its-desktop", sorted(ws["Alpha one"]["tileSet"]) == sorted([ids["Alpha one"], ids["Beta one"]]),
+          json.dumps({t: [w["tiled"], w["desktops"], w["tileSet"]] for t, w in ws.items()}))
+    run_action({"type": "window.restore-tile-set", "window": ids["Alpha one"]})
+    time.sleep(0.5)
+    ws = windows_by_title("after-restore-2")
+    check("restore-leaves-other-desktops", ws["Alpha two"]["minimized"] and not ws["Alpha one"]["minimized"],
+          json.dumps({t: [w["minimized"], w["desktops"]] for t, w in ws.items()}))
+
     # Alt+Tab: the TabBox package loads and opens the overview, and Space
     # reaches it (the window pie opens in the overview, or without Tick-Tock's
     # QML modules the request is reported). One fake-input run per chord: KWin lets go of a fake device's

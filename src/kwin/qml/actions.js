@@ -61,9 +61,10 @@ function activate(workspace, window) {
     workspace.activeWindow = window;
 }
 
-// Every window that shares `window`'s tile layout: the same root tile, so the
-// same screen and desktop (quick tiles and custom tiles each have their own
-// root). Empty for a window that is not tiled.
+// Every window that shares `window`'s tile layout and a desktop with it: the
+// same root tile (quick tiles and custom tiles each have their own root, one
+// per screen, shared by every desktop), on a desktop `window` is on. Empty for
+// a window that is not tiled.
 function tileSetOf(workspace, window) {
     var root = rootTileOf(window);
     if (!root) {
@@ -72,11 +73,23 @@ function tileSetOf(workspace, window) {
     var out = [];
     var list = allWindows(workspace);
     for (var i = 0; i < list.length; ++i) {
-        if (rootTileOf(list[i]) === root) {
+        if (rootTileOf(list[i]) === root && sharesDesktop(list[i], window)) {
             out.push(list[i]);
         }
     }
     return out;
+}
+
+function sharesDesktop(a, b) {
+    if (a === b || a.onAllDesktops || b.onAllDesktops) {
+        return true;
+    }
+    for (var i = 0; i < a.desktops.length; ++i) {
+        if (b.desktops.indexOf(a.desktops[i]) >= 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function rootTileOf(window) {
