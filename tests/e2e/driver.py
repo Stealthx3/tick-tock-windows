@@ -664,6 +664,9 @@ def case_groupwith():
     check("opens-the-overview", opened is not None and opened.get("source") == "group-with", json.dumps(opened)[:200])
     view = report_after("overview-view", m, lambda d: d.get("pendingGroupWith") == A and len(d.get("cells", [])) > 0)
     check("in-custom-mode-waiting", view is not None and view.get("mode") == "custom", json.dumps(view)[:300])
+    # LW-61: the overview says which window waits for a group.
+    prompt = report_after("group-with-prompt", m, lambda d: d.get("window") == A)
+    check("prompt-names-the-window", prompt is not None and prompt.get("text", "").startswith("Pick a group for "), json.dumps(prompt))
     target = cell_with(view, B)
     if not target:
         check("joins-the-picked-group", False, "no cell with Beta one")
@@ -683,9 +686,11 @@ def case_groupwith():
     run_action({"type": "window.ungroup", "window": A})
     a = report_after("action", m, lambda d: d.get("type") == "window.ungroup")
     opened, view = open_overview("timepiece")
-    alone = view is not None and any(c["windows"] == [A] for c in view.get("cells", [])) and not any(
-        A in c["windows"] and B in c["windows"] for c in view.get("cells", []))
+    alone = view is not None and not any(A in c["windows"] and B in c["windows"] for c in view.get("cells", []))
     check("ungroup", a is not None and a.get("result") == "ok" and alone, json.dumps(view)[:400] if view else "")
+    # LW-62: Custom was for Group with…'s opening only; the next one is back
+    # in the mode before it (By app).
+    check("mode-back-after-group-with", view is not None and view.get("mode") == "app", json.dumps(view and view.get("mode")))
     check("host-knows-it-is-ungrouped", wait(lambda: not grouped(A)), dbus("Grouped", "string:" + A))
     close_overview()
     # Esc drops a waiting Group with… first; the overview stays open.

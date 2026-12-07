@@ -23,6 +23,23 @@ QtObject {
     // group picked in the overview is the target. Set from the overview's own
     // window pie or, through the KWin script, from the title bar's.
     property string pendingGroupWith: ""
+    // The mode Group with… switched away from: Custom lasts for that opening
+    // only, and the overview's closing puts this one back (LW-62).
+    property string modeBeforeGroupWith: ""
+    function startGroupWith(id) {
+        if (groupMode !== "custom" && modeBeforeGroupWith === "") {
+            modeBeforeGroupWith = groupMode;
+        }
+        groupMode = "custom";
+        pendingGroupWith = id;
+    }
+    function endGroupWithMode() {
+        pendingGroupWith = "";
+        if (modeBeforeGroupWith !== "") {
+            groupMode = modeBeforeGroupWith;
+            modeBeforeGroupWith = "";
+        }
+    }
 
     // Windows the overview and the deck show: application windows only
     // (dialogs, panels, notifications and the like are left out), the way
