@@ -102,8 +102,11 @@ private Q_SLOTS:
         WindowsService service;
         service.Report(QStringLiteral("overview-opened"), QStringLiteral("{\"source\":\"timepiece\"}"));
         QVERIFY(service.overviewOpen());
-        QDBusConnection::disconnectFromBus(QStringLiteral("fake-kwin"));
+        // KWin leaves the bus (the object above still holds the connection,
+        // so the name is given up explicitly).
+        QVERIFY(kwin.unregisterService(QStringLiteral("org.kde.KWin")));
         QTRY_VERIFY_WITH_TIMEOUT(!service.overviewOpen(), 3000);
+        QDBusConnection::disconnectFromBus(QStringLiteral("fake-kwin"));
     }
 
     void staleWayInIsDropped()
