@@ -149,6 +149,7 @@ Item {
         onActivated: {
             take.call();
             TT.Shared.pushGroups();
+            TT.Shared.pushGroupable();
             TT.Shared.fetchScreenReader();
         }
     }

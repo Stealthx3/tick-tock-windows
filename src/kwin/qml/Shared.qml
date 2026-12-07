@@ -256,7 +256,9 @@ QtObject {
             maximized: Actions.isMaximized(w),
             canMaximize: w.maximizable,
             keepOnTop: w.keepAbove,
-            canKeepOnTop: true,
+            // Desktop shells, docks, notifications and the like stay where
+            // they are.
+            canKeepOnTop: !w.specialWindow,
             canTile: w.resizeable && w.moveable,
             canClose: w.closeable,
             canMinimize: w.minimizable,
@@ -270,14 +272,40 @@ QtObject {
             canNoBorder: true,
             keepBelow: w.keepBelow,
             onAllDesktops: w.onAllDesktops,
-            canChangeDesktop: true,
+            canChangeDesktop: !w.specialWindow && w.moveableAcrossScreens,
             desktops: desktops,
             currentDesktop: w.desktops.length > 0 ? w.desktops[0].id : "",
-            canCreateDesktop: true,
+            canCreateDesktop: ds.length < maxDesktops,
             otherScreens: others,
             grouped: customGroups[id] !== undefined,
-            canGroup: true
+            canGroup: canGroup(w)
         };
+    }
+    // KWin's limit on virtual desktops (VirtualDesktopManager::maximum()).
+    readonly property int maxDesktops: 20
+
+    // Group with…: a window the overview shows, with another to join.
+    function canGroup(w) {
+        return isShown(w) && shownWindows(null, null).length > 1;
+    }
+    // The windows that can be grouped, mirrored to the host for the title bar
+    // pie (org.ticktock.Windows.CanGroup): on every window change and every
+    // doorbell.
+    function pushGroupable() {
+        var ws = shownWindows(null, null);
+        groupableCall.arguments = [JSON.stringify(ws.length > 1 ? ws.map(Actions.idOf) : [])];
+        groupableCall.call();
+    }
+    property KWin.DBusCall groupableCall: KWin.DBusCall {
+        service: "org.ticktock.Windows"
+        path: "/Windows"
+        dbusInterface: "org.ticktock.Windows"
+        method: "SetGroupable"
+    }
+    property Connections groupableWatch: Connections {
+        target: KWin.Workspace
+        function onWindowAdded() { Qt.callLater(shared.pushGroupable); }
+        function onWindowRemoved() { Qt.callLater(shared.pushGroupable); }
     }
 
     function groups(windows, mode, rank) {
