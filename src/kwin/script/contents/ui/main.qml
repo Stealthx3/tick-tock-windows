@@ -79,8 +79,7 @@ Item {
                 if (gw && a.type === "window.ungroup") {
                     TT.Shared.ungroup(a.window);
                 } else if (gw) {
-                    TT.Shared.groupMode = "custom";
-                    TT.Shared.pendingGroupWith = a.window;
+                    TT.Shared.startGroupWith(a.window);
                     showOverview.arguments = ["group-with"];
                     showOverview.call();
                 }

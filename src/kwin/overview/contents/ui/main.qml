@@ -63,7 +63,7 @@ KWin.SceneEffect {
             return;
         }
         visible = false;
-        TT.Shared.pendingGroupWith = ""; // a Group with… left unpicked
+        TT.Shared.endGroupWithMode(); // a Group with… left unpicked, and its Custom mode
         reporter.send("overview-closed", { source: source });
     }
 

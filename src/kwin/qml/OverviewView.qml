@@ -677,6 +677,27 @@ FocusScope {
         Text { id: filterLabel; anchors.centerIn: parent; color: Look.label; text: view.filterText }
     }
 
+    // Group with…: which window is waiting for a group (LW-61). PLACEHOLDER
+    // wording and place: an amber pill under the mode switch.
+    Rectangle {
+        id: groupWithPrompt
+        readonly property var waiting: Shared.pendingGroupWith !== "" ? view.windowById(Shared.pendingGroupWith) : null
+        readonly property string text: waiting ? "Pick a group for " + (Shared.appName(waiting) || waiting.caption) + " \u00B7 Esc cancels" : ""
+        visible: text !== ""
+        z: 940
+        anchors.top: modeSwitch.bottom
+        anchors.topMargin: 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: promptText.implicitWidth + 32
+        height: promptText.implicitHeight + 12
+        radius: height / 2
+        antialiasing: true
+        color: view.amber
+        Text { id: promptText; anchors.centerIn: parent; font.bold: true; color: Look.onAccent; text: groupWithPrompt.text }
+        onTextChanged: if (text !== "") view.pieEvent("group-with-prompt", { text: text, window: Shared.pendingGroupWith })
+        Component.onCompleted: if (text !== "") view.pieEvent("group-with-prompt", { text: text, window: Shared.pendingGroupWith })
+    }
+
     // The groups, placed by KWin's ExpoLayout.
     ExpoLayout {
         id: groupLayout
@@ -1054,8 +1075,8 @@ FocusScope {
             }
         }
         onGroupWith: window => {
-            view.setMode("custom");
-            Shared.pendingGroupWith = Actions.idOf(window);
+            view.spreadKey = "";
+            Shared.startGroupWith(Actions.idOf(window));
             view.pieEvent("group-with", { window: Shared.pendingGroupWith });
         }
         onUngroup: window => {
