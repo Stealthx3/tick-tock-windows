@@ -378,15 +378,16 @@ FocusScope {
     onAimedKeyChanged: settle.restart()
 
     // Stall probe (docs/status.md, "The window pie inside KWin"): a 10 ms
-    // timer on KWin's thread; the longest gap between its ticks shows whether
-    // anything blocked that thread. Reported with every pie closing.
+    // timer on KWin's thread while a window pie is open; the longest gap
+    // between its ticks shows whether anything blocked that thread. Reported
+    // with every pie closing.
     property real lastTick: 0
     property real longestGap: 0
     property real closedAt: 0
     Timer {
         interval: 10
         repeat: true
-        running: true
+        running: pieLayer.pieOpen
         onTriggered: {
             var now = Date.now();
             if (view.lastTick > 0) {

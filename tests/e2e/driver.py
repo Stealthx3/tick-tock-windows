@@ -177,7 +177,7 @@ BETA = "org.ticktock.test.beta"
 
 
 def case_check():
-    """Check first: the scene effect, libtaskmanager inside KWin, KWin's tiles."""
+    """Check first: the scene effect and KWin's tiles."""
     start_host()
     a1 = start_window("Alpha one", ALPHA)
     a2 = start_window("Alpha two", ALPHA)
@@ -194,7 +194,6 @@ def case_check():
     check("effect-opens", d is not None and d.get("source") == "timepiece", json.dumps(d))
     if d:
         info("groups", json.dumps(d.get("groups")))
-        info("taskmanager-inside-kwin", json.dumps(d.get("taskManager")))
         kinds = sorted(len(g["windows"]) for g in d.get("groups", []))
         check("grouped-by-app", kinds == [1, 2], json.dumps(kinds))
     check("view-loads", report_after("overview-view", m, lambda d: d.get("groups") == 2) is not None)
@@ -247,6 +246,14 @@ def case_check():
     fake("move", hub[0], hub[1], "sleep", 100, "click", "right", "sleep", 400)
     check("deck-closes", report_after("deck-closed", m) is not None)
     check("overview-closes-with-the-pie", report_after("overview-closed", m) is not None)
+
+    # W-08: a force close's process id is taken from KWin only, not from any
+    # caller on the bus (this driver is one).
+    sleeper = subprocess.Popen(["sleep", "30"])
+    run_action({"type": "window.force-close", "window": "{00000000-0000-0000-0000-000000000000}", "pid": sleeper.pid})
+    time.sleep(1.0)
+    check("force-close-pid-only-from-kwin", sleeper.poll() is None, "")
+    sleeper.kill()
 
 KEY_MENU = 127  # evdev KEY_COMPOSE: Qt's Key_Menu
 SLICES = ["maximize", "keep-on-top", "tile-right", "move-to", "close", "minimize", "tile-left", "new-window"]
@@ -1007,6 +1014,14 @@ def case_custom():
     rest = sorted(i for i in ids.values() if i != moved)
     check("two-custom-groups", sets == sorted([rest, [moved]]), json.dumps(sets))
     check("overview-closes", close_overview())
+
+    # W-11: a closed window leaves its custom group, here and in the host.
+    other = rest[0]
+    was = grouped(other)
+    run_action({"type": "window.close", "window": other})
+    check("closed-window-leaves-its-group", was and bool(wait(lambda: not grouped(other), 5)), str(was))
+    sets = [s for s in sets if other not in s] + [[i for i in s if i != other] for s in sets if other in s and len(s) > 1]
+    sets = sorted(sorted(s) for s in sets)
 
     # The deck shows the same groups (one QML engine, one Shared state).
     m = mark()

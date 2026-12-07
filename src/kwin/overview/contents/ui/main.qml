@@ -54,9 +54,7 @@ KWin.SceneEffect {
             windows: TT.Shared.shownWindows(null, KWin.Workspace.currentDesktop).length,
             groups: TT.Shared.groups(TT.Shared.shownWindows(null, KWin.Workspace.currentDesktop)).map(function (g) {
                 return { kind: g.kind, name: g.name, windows: g.windows };
-            }),
-            taskManager: taskProbe.status === Loader.Ready ? { loaded: true, count: taskProbe.item.count }
-                                                          : { loaded: false, status: taskProbe.status }
+            })
         });
     }
 
@@ -145,11 +143,5 @@ KWin.SceneEffect {
         direction: KWin.SwipeGestureHandler.Direction.Up
         fingerCount: 4
         onActivated: effect.open("gesture")
-    }
-
-    // Check first: whether libtaskmanager's models work inside KWin.
-    Loader {
-        id: taskProbe
-        source: "TaskManagerProbe.qml"
     }
 }

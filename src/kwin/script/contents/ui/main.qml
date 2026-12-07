@@ -153,5 +153,9 @@ Item {
         }
     }
 
-    Component.onCompleted: reporter.send("script-loaded", { kwinScript: true })
+    Component.onCompleted: {
+        // After a KWin restart the host still holds the old session's groups.
+        TT.Shared.pushGroups();
+        reporter.send("script-loaded", { kwinScript: true });
+    }
 }

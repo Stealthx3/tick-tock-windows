@@ -19,6 +19,22 @@ else()
     message(STATUS "tick-tock-windows: qmltestrunner not found; the grouping test is skipped")
 endif()
 
+# org.ticktock.Windows' own rules (the host layer): reports kept, callers
+# trusted, the open state when KWin goes. On a private session bus.
+if(TICKTOCK_BUILD_HOST)
+    find_package(Qt6 QUIET COMPONENTS Test)
+endif()
+if(TICKTOCK_BUILD_HOST AND TARGET Qt6::Test)
+    add_executable(windows_service_test host/tst_windowsservice.cpp)
+    target_link_libraries(windows_service_test PRIVATE tick_tock_windows_service Qt6::Test)
+    find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session)
+    if(DBUS_RUN_SESSION_EXECUTABLE)
+        add_test(NAME tick-tock-windows.host.service COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:windows_service_test> -platform offscreen)
+    else()
+        add_test(NAME tick-tock-windows.host.service COMMAND windows_service_test -platform offscreen)
+    endif()
+endif()
+
 # End to end, in a headless nested kwin_wayland (tests/e2e/run-e2e.sh). Needs
 # the host layer, kwin_wayland, python3 and plasma-wayland-protocols (for
 # KWin's fake-input protocol).
