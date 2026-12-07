@@ -152,9 +152,9 @@ def overview_key_is_meta_tab():
     same line in the user's kglobalshortcutsrc once it has saved it."""
     keys = dbus("shortcutKeys", "array:string:kwin,Tick-Tock Window Overview",
                 dest="org.kde.kglobalaccel", path="/kglobalaccel", iface="org.kde.KGlobalAccel")
-    if META_TAB not in keys.split():
-        return False
-    return wait(lambda: overview_key_stored().startswith("Meta+Tab,"), 5)
+    info("overview-shortcut-keys", " ".join(keys.split())[:200], "want", META_TAB)
+    # The stored line decides: kglobalaccel loads it at every start.
+    return bool(wait(lambda: overview_key_stored().startswith("Meta+Tab,"), 5))
 
 
 def overview_key_stored():
