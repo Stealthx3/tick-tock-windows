@@ -185,7 +185,7 @@ FocusScope {
                 continue;
             }
             var p = c.mapToItem(view, 0, 0);
-            out.push({ key: c.objectName, item: c, x: p.x, y: p.y, h: c.height, windows: c.windows });
+            out.push({ key: c.objectName, item: c, x: p.x, y: p.y, w: c.width, h: c.height, windows: c.windows });
         }
         out.sort(function (a, b) {
             var sameRow = Math.abs((a.y + a.h / 2) - (b.y + b.h / 2)) < Math.min(a.h, b.h) / 2;
@@ -222,6 +222,64 @@ FocusScope {
             }
         }
         aimedKey = list[at < 0 ? 0 : Math.max(0, Math.min(list.length - 1, at + delta))].key;
+    }
+    // Up and Down: the cell in the row above or below whose centre is
+    // nearest the aimed one's.
+    function stepRow(dir) {
+        var list = aimables();
+        var at = aimedCell();
+        if (list.length === 0 || !at) {
+            stepAim(0);
+            return;
+        }
+        var rows = [];
+        list.forEach(function (c) {
+            var row = rows.length > 0 ? rows[rows.length - 1] : null;
+            if (row && Math.abs((row[0].y + row[0].h / 2) - (c.y + c.h / 2)) < Math.min(row[0].h, c.h) / 2) {
+                row.push(c);
+            } else {
+                rows.push([c]);
+            }
+        });
+        var r = -1;
+        for (var i = 0; i < rows.length; ++i) {
+            if (rows[i].some(function (c) { return c.key === at.key; })) {
+                r = i;
+            }
+        }
+        var target = rows[r + dir];
+        if (!target) {
+            return;
+        }
+        var cx = at.x + at.w / 2;
+        var best = target[0];
+        target.forEach(function (c) {
+            if (Math.abs(c.x + c.w / 2 - cx) < Math.abs(best.x + best.w / 2 - cx)) {
+                best = c;
+            }
+        });
+        aimedKey = best.key;
+    }
+    // The pointer aims what it moves over (GroupStack: "hover or keyboard").
+    // Only a move counts: the first position seen, and a cell that comes to
+    // lie under a resting pointer, leave the aim where the keys put it.
+    property point lastHover: Qt.point(-1, -1)
+    function hoverAim(key, scenePos) {
+        var first = lastHover.x < 0;
+        var moved = scenePos.x !== lastHover.x || scenePos.y !== lastHover.y;
+        lastHover = scenePos;
+        if (first || !moved || Shared.flipping || dragWindow !== null || pieLayer.pieOpen || renaming !== "") {
+            return;
+        }
+        aimedKey = key;
+    }
+    // The aimed cell's window pie, at the cell (Menu, Shift+F10).
+    function aimedPie() {
+        var a = aimedCell();
+        var w = a ? a.windows[0] : null;
+        if (w) {
+            openWindowPie(w, a.item.mapToItem(view, a.item.width / 2, a.item.height / 2));
+        }
     }
     function pickAimed() {
         var a = aimedCell();
@@ -355,6 +413,8 @@ FocusScope {
                  groups: groups.length, cells: cells, modes: modes,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
                  renaming: renaming, pendingGroupWith: Shared.pendingGroupWith,
+                 hint: hintText.text, otherGroupsHeading: otherGroupsHeading.visible,
+                 selection: [String(nameInput.selectionColor), String(nameInput.selectedTextColor)],
                  aimed: aimedKey,
                  drag: drag ? [Math.round(drag.x), Math.round(drag.y), Math.round(dragged.thumbWidth), Math.round(dragged.thumbHeight)] : [],
                  look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
@@ -482,6 +542,10 @@ FocusScope {
         return null;
     }
 
+    // Enter picks on its release, and only after a press made here (the input
+    // matrix's pie navigation rule): an Enter held while the overview opens
+    // does not pick.
+    property bool enterPressed: false
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
             if (Shared.pendingGroupWith !== "") {
@@ -493,26 +557,38 @@ FocusScope {
             } else {
                 done();
             }
-        } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down) {
+        } else if (event.key === Qt.Key_Right) {
             stepAim(1);
-        } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up) {
+        } else if (event.key === Qt.Key_Left) {
             stepAim(-1);
+        } else if (event.key === Qt.Key_Down) {
+            stepRow(1);
+        } else if (event.key === Qt.Key_Up) {
+            stepRow(-1);
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            pickAimed();
+            if (!event.isAutoRepeat) {
+                enterPressed = true;
+            }
         } else if (event.key === Qt.Key_Backspace) {
             filterText = filterText.slice(0, -1);
-        } else if (event.key === Qt.Key_Menu) {
-            var a = aimedCell();
-            var w = a ? a.windows[0] : null;
-            if (w) {
-                openWindowPie(w, Qt.point(view.width / 2, view.height / 2));
-            }
+        } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+            aimedPie();
         } else if (event.text.length === 1 && event.text >= " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
             filterText += event.text;
         } else {
             return;
         }
         event.accepted = true;
+    }
+    Keys.onReleased: event => {
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) {
+            var pressedHere = enterPressed;
+            enterPressed = false;
+            event.accepted = true;
+            if (pressedHere) {
+                pickAimed();
+            }
+        }
     }
 
     // The desktop, dimmed behind the overview. PLACEHOLDER dim.
@@ -673,6 +749,9 @@ FocusScope {
                     }
                     onPressAndHold: window => view.openWindowPie(window, mapToItem(view, width / 2, height / 2))
                     onLabelDoubleClicked: if (cell.modelData.kind === "custom") view.renaming = cell.modelData.name
+                    HoverHandler {
+                        onPointChanged: if (hovered) view.hoverAim(parent.objectName, point.scenePosition)
+                    }
 
                     DragHandler {
                         target: null
@@ -723,7 +802,8 @@ FocusScope {
         }
     }
     Text {
-        visible: view.spreadKey !== ""
+        id: otherGroupsHeading
+        visible: view.spreadKey !== "" && shrunkRepeater.count > 0
         x: 40
         anchors.bottom: shrunkRow.top
         anchors.bottomMargin: 16
@@ -749,9 +829,12 @@ FocusScope {
         Text {
             id: hintText
             anchors.centerIn: parent
+            onTextChanged: settle.restart()
             color: Look.label
             font.pixelSize: 12
-            text: Shared.flipping ? "Release Alt to switch to the raised window"
+            // PLACEHOLDER wording for the pie's line.
+            text: pieLayer.pieOpen ? "Pick an action \u00B7 Esc closes the pie"
+                : Shared.flipping ? "Release Alt to switch to the raised window"
                 : view.spreadKey !== "" ? "Click a window to switch \u00B7 right-click or press and hold for its pie"
                 : view.customMode ? "Drop a window on a group to join it \u00B7 on another window to start a group \u00B7 double-click a group name to rename it"
                 : "Click a group to spread it \u00B7 drag a window onto another to group \u00B7 Esc closes"
@@ -800,6 +883,9 @@ FocusScope {
                         }
                     }
                     onPressAndHold: window => view.openWindowPie(window, mapToItem(view, width / 2, height / 2))
+                    HoverHandler {
+                        onPointChanged: if (hovered) view.hoverAim(parent.objectName, point.scenePosition)
+                    }
                 }
             }
             onObjectAdded: (index, object) => object.parent = spreadLayout
@@ -909,6 +995,9 @@ FocusScope {
             anchors.rightMargin: 16
             verticalAlignment: TextInput.AlignVCenter
             color: Look.label
+            // The theme's selection, not Qt's default (LW-25).
+            selectionColor: view.amber
+            selectedTextColor: Look.onAccent
             selectByMouse: true
             // Only while naming: a hidden field must not keep the keyboard.
             enabled: view.renaming !== ""
