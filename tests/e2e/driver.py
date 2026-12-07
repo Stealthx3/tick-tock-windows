@@ -218,6 +218,10 @@ def case_check():
     ws = windows_by_title("after-restore-2")
     check("restore-leaves-other-desktops", ws["Alpha two"]["minimized"] and not ws["Alpha one"]["minimized"],
           json.dumps({t: [w["minimized"], w["desktops"]] for t, w in ws.items()}))
+    # Back on the first desktop, with Beta one before Alpha one, for Alt+Tab.
+    for t in ("Beta one", "Alpha one"):
+        run_action({"type": "window.activate", "window": ids[t]})
+        time.sleep(0.4)
 
     # Alt+Tab: the TabBox package loads and opens the overview, and Space
     # reaches it (the window pie opens in the overview, or without Tick-Tock's
@@ -295,15 +299,27 @@ def centre(rect):
     return rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
 
 
+def latest_view():
+    views = [r["data"] for r in reports() if r["event"] == "overview-view" and r["data"].get("cells")]
+    return views[-1] if views else None
+
+
 def pie_on(view, window_id):
-    """Right-click the group holding window_id; returns the window-pie-opened report."""
-    c = cell_with(view, window_id)
-    if not c:
-        return None
-    x, y = centre(c["rect"])
-    m = mark()
-    fake("move", x, y, "sleep", 100, "click", "right", "sleep", 300)
-    return report_after("window-pie-opened", m)
+    """Right-click the group holding window_id; returns the window-pie-opened
+    report. Once more on the latest layout if the cells had moved (after a
+    maximize, say)."""
+    for attempt in range(2):
+        c = cell_with(view, window_id)
+        if c:
+            x, y = centre(c["rect"])
+            m = mark()
+            fake("move", x, y, "sleep", 100, "click", "right", "sleep", 300)
+            pie = report_after("window-pie-opened", m, secs=3 if attempt else 2)
+            if pie:
+                return pie
+        time.sleep(0.8)
+        view = latest_view()
+    return None
 
 
 def slice_of(pie, sid):
