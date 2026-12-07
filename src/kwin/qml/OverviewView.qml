@@ -337,8 +337,10 @@ FocusScope {
                     continue;
                 }
                 var p = c.mapToGlobal(0, 0);
+                var ch = c.chrome();
                 cells.push({ key: c.objectName, name: c.name, windows: c.windows.map(Actions.idOf),
-                             rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)] });
+                             rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)],
+                             cards: ch.cards, setFrame: ch.setFrame, setAimed: ch.setAimed });
             }
         }
         var modes = [];
@@ -348,11 +350,13 @@ FocusScope {
             modes.push({ mode: it.mode, rect: [Math.round(q.x), Math.round(q.y), Math.round(it.width), Math.round(it.height)] });
         }
         var slot = newSlot.mapToGlobal(0, 0);
+        var drag = dragged.visible ? dragged.mapToGlobal(dragged.pad, dragged.pad) : null;
         return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey, speed: speed, flipping: Shared.flipping, raised: Shared.flipping ? Shared.flipSelected : "",
                  groups: groups.length, cells: cells, modes: modes,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
                  renaming: renaming, pendingGroupWith: Shared.pendingGroupWith,
-                 renaming: renaming, aimed: aimedKey,
+                 aimed: aimedKey,
+                 drag: drag ? [Math.round(drag.x), Math.round(drag.y), Math.round(dragged.thumbWidth), Math.round(dragged.thumbHeight)] : [],
                  look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
     }
     Timer {
@@ -615,12 +619,28 @@ FocusScope {
                 required property int index
                 readonly property var members: view.groupWindows(modelData)
                 readonly property var front: members.length > 0 ? members[0] : null
+                // A tile set takes the room of its windows together, as they
+                // are tiled; any other group the room of its front window.
+                readonly property rect natural: {
+                    var ws = modelData.kind === "tile-set" ? members.slice(0, 4) : members.slice(0, 1);
+                    if (ws.length === 0) {
+                        return Qt.rect(0, 0, 100, 100);
+                    }
+                    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+                    ws.forEach(function (w) {
+                        x0 = Math.min(x0, w.x);
+                        y0 = Math.min(y0, w.y);
+                        x1 = Math.max(x1, w.x + w.width);
+                        y1 = Math.max(y1, w.y + w.height);
+                    });
+                    return Qt.rect(x0 - front.output.geometry.x, y0 - front.output.geometry.y, x1 - x0, y1 - y0);
+                }
                 layout: groupLayout
                 persistentKey: modelData.key
-                naturalX: front ? front.x - front.output.geometry.x : 0
-                naturalY: front ? front.y - front.output.geometry.y : 0
-                naturalWidth: front ? front.width : 100
-                naturalHeight: front ? front.height * 1.15 : 100
+                naturalX: natural.x
+                naturalY: natural.y
+                naturalWidth: natural.width
+                naturalHeight: natural.height * 1.15
                 contentItem: GroupStack {
                     parent: cell
                     windows: cell.members
@@ -833,25 +853,38 @@ FocusScope {
     }
 
     // The window being dragged: it lifts, grows 3% and leans, and follows the
-    // pointer (motion studies, ovgroup: 120 ms).
-    KWin.WindowThumbnail {
+    // pointer (motion studies, ovgroup: 120 ms). The lean happens inside an
+    // unrotated, multisampled layer with room for it, so its edges are
+    // smoothed (a layer on the rotated thumbnail itself is not).
+    Item {
+        id: dragged
+        readonly property real thumbWidth: 220
+        readonly property real thumbHeight: view.dragWindow ? 220 * view.dragWindow.height / Math.max(1, view.dragWindow.width) : 0
+        readonly property real pad: 8 + Math.ceil(Math.max(thumbWidth, thumbHeight) * 1.03 * Math.sin(2 * Math.PI / 180) / 2 + Math.max(thumbWidth, thumbHeight) * 0.015)
         visible: view.dragWindow !== null
-        client: view.dragWindow
         z: 900
-        width: 220
-        height: view.dragWindow ? 220 * view.dragWindow.height / Math.max(1, view.dragWindow.width) : 0
+        width: thumbWidth + 2 * pad
+        height: thumbHeight + 2 * pad
         x: view.dragPos.x - width / 2
         y: view.dragPos.y - height / 2
-        scale: visible ? 1.03 : 1
-        rotation: visible ? -2 : 0
-        transformOrigin: Item.Center
-        smooth: true
-        antialiasing: true
         layer.enabled: visible
         layer.smooth: true
         layer.samples: 4
-        Behavior on scale { NumberAnimation { duration: 120 * view.speed } }
-        Behavior on rotation { NumberAnimation { duration: 120 * view.speed } }
+        KWin.WindowThumbnail {
+            id: draggedThumb
+            client: view.dragWindow
+            x: dragged.pad
+            y: dragged.pad
+            width: dragged.thumbWidth
+            height: dragged.thumbHeight
+            scale: dragged.visible ? 1.03 : 1
+            rotation: dragged.visible ? -2 : 0
+            transformOrigin: Item.Center
+            smooth: true
+            antialiasing: true
+            Behavior on scale { NumberAnimation { duration: 120 * view.speed } }
+            Behavior on rotation { NumberAnimation { duration: 120 * view.speed } }
+        }
     }
 
     // Naming a group (plate wov-group: "Group names can be renamed").

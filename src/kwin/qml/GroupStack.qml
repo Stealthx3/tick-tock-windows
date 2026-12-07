@@ -6,8 +6,14 @@
 // raised card's title bar rises out of the stack, leans and turns amber, and
 // stays behind the front window, which never moves (rule 5.17).
 //
+// Every card's chrome (its edge, glow, raised title bar and badge) follows the
+// window as drawn, not the card's box: a thumbnail keeps its window's shape
+// inside the box (`painted`). A tile set draws its windows where they are
+// tiled, scaled together (`setFrame`).
+//
 // Values marked PLACEHOLDER are not given by a design document.
 import QtQuick
+import org.kde.kirigami as Kirigami
 import org.kde.kwin as KWin
 
 Item {
@@ -18,7 +24,6 @@ Item {
     // A tile set shows its windows side by side, as they are tiled (plate
     // wov-tray), not as a stack.
     readonly property bool tiled: kind === "tile-set" && windows.length > 1
-    readonly property var tileOrder: tiled ? windows.slice(0, 4).sort((a, b) => a.x - b.x || a.y - b.y).map(w => String(w.internalId)) : []
     // KWin windows, front (most recent) first.
     property var windows: []
     property string name: ""
@@ -46,6 +51,40 @@ Item {
     readonly property real labelHeight: Math.ceil(nameText.implicitHeight) + 12
     // The artbook's attention amber (ed. 5.13): the active theme's accent.
     readonly property color amber: Look.accent
+    // The lean of a raised or dragged card: "leans slightly" (plate
+    // wov-alttab); PLACEHOLDER angle.
+    readonly property real leanDegrees: -2
+
+    // Where a window of w x h is drawn in a box of bw x bh: its own shape,
+    // centred, as KWin's WindowThumbnail draws it.
+    function fit(w, bw, bh) {
+        if (!w || w.width <= 0 || w.height <= 0 || bw <= 0 || bh <= 0) {
+            return Qt.rect(0, 0, Math.max(0, bw), Math.max(0, bh));
+        }
+        var s = Math.min(bw / w.width, bh / w.height);
+        var pw = Math.round(w.width * s);
+        var ph = Math.round(w.height * s);
+        return Qt.rect(Math.round((bw - pw) / 2), Math.round((bh - ph) / 2), pw, ph);
+    }
+
+    // A tile set: the box around its windows on screen, and that box scaled
+    // into the stack above the name.
+    readonly property rect setBox: {
+        if (!tiled) {
+            return Qt.rect(0, 0, 0, 0);
+        }
+        var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (var i = 0; i < shown; ++i) {
+            var w = windows[i];
+            x0 = Math.min(x0, w.x);
+            y0 = Math.min(y0, w.y);
+            x1 = Math.max(x1, w.x + w.width);
+            y1 = Math.max(y1, w.y + w.height);
+        }
+        return Qt.rect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+    }
+    readonly property rect setFrame: tiled ? fit(setBox, width, Math.max(1, height - labelHeight)) : Qt.rect(0, 0, 0, 0)
+    readonly property real setScale: tiled ? setFrame.width / setBox.width : 1
 
     // Motion (motion studies; the maintainer's decision, 2026-12-01): a stack
     // moves from where its windows were (`fromRect`, in the overview's
@@ -99,230 +138,380 @@ Item {
     signal pressAndHold(var window)
     signal labelDoubleClicked()
 
-    opacity: dimmed ? 0.25 : 1
-    Behavior on opacity { NumberAnimation { duration: 140 * stack.speed } } // motion studies: 140 ms (guess)
-
-    // The gap between a tile set's windows picks the set too.
-    MouseArea {
-        anchors.fill: parent
-        anchors.bottomMargin: stack.labelHeight
-        enabled: stack.tiled
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: mouse => stack.clicked(stack.windows[0], mouse.button)
+    // For the reports: each card's window as drawn, its amber edge and its
+    // raised title bar, in global coordinates ([] when not shown), and a tile
+    // set's frame.
+    function chrome() {
+        var cards = [];
+        for (var i = 0; i < cardRepeater.count; ++i) {
+            var c = cardRepeater.itemAt(i);
+            if (c) {
+                cards.push(c.rects());
+            }
+        }
+        return { cards: cards, setFrame: tiled ? globalRect(setFrameItem) : [], setAimed: setEdge.visible };
+    }
+    function globalRect(item) {
+        var p = item.mapToGlobal(0, 0);
+        return [Math.round(p.x), Math.round(p.y), Math.round(item.width), Math.round(item.height)];
     }
 
-    Repeater {
-        model: stack.shown
-        delegate: Item {
-            id: card
-            required property int index
-            readonly property var window: stack.windows[index]
-            readonly property bool front: index === 0
-            readonly property bool raised: stack.raisedId !== "" && window && String(window.internalId) === stack.raisedId
-            readonly property real restY: stack.tiled ? 0 : (stack.shown - 1 - index) * stack.peek
-            readonly property int slot: stack.tiled && window ? Math.max(0, stack.tileOrder.indexOf(String(window.internalId))) : 0
-            readonly property bool lifted: raised && (stack.tiled || !front)
+    // A filter dims the whole stack as one picture (rendered once, then
+    // faded), so the back cards don't show through the front one. The layer
+    // reaches past the stack for the frames, the glow and the drop's name.
+    Item {
+        id: dimmer
+        readonly property real pad: 48
+        x: -pad
+        y: -pad
+        width: stack.width + 2 * pad
+        height: stack.height + 2 * pad
+        opacity: stack.dimmed ? 0.25 : 1
+        Behavior on opacity { NumberAnimation { duration: 140 * stack.speed } } // motion studies: 140 ms (guess)
+        layer.enabled: opacity < 1
 
-            x: stack.tiled ? slot * (width + 4) : 0
-            width: stack.tiled ? (stack.width - (stack.shown - 1) * 4) / Math.max(1, stack.shown) : stack.width
-            height: Math.max(1, stack.height - (stack.tiled ? 0 : (stack.shown - 1) * stack.peek) - stack.labelHeight)
-            // Back cards rise by their title bar's height when raised; the
-            // front card never moves (rule 5.17).
-            y: restY - (lifted ? stack.peek * 2.5 : 0)
-            rotation: lifted ? -2 : 0 // "leans slightly" (plate wov-alttab); PLACEHOLDER angle
-            z: front ? 100 : 50 - index
-            transformOrigin: Item.Center
-            antialiasing: true
-            // The lean rotates the thumbnail's quad, whose edges Qt does not
-            // smooth: while leaning the card renders to a 4x multisampled
-            // layer of its own (card only, never the window).
-            layer.enabled: rotation !== 0
-            layer.smooth: true
-            layer.samples: 4
+        Item {
+            id: body
+            x: dimmer.pad
+            y: dimmer.pad
+            width: stack.width
+            height: stack.height
 
-            // Motion studies (alttab) and the decision log: 60 ms to rise and
-            // 60 ms to drop, overlapping by 40 ms (authored; the maintainer's
-            // decision of 2026-12-01 to build it). The drop starts at once and
-            // the rise 20 ms later, so the previous card drops first.
-            readonly property real riseDelay: raised ? 20 * stack.flipSpeed : 0
-            Behavior on y {
-                SequentialAnimation {
-                    PauseAnimation { duration: card.riseDelay }
-                    NumberAnimation { duration: 60 * stack.flipSpeed; easing.type: Easing.OutCubic }
-                }
-            }
-            Behavior on rotation {
-                SequentialAnimation {
-                    PauseAnimation { duration: card.riseDelay }
-                    NumberAnimation { duration: 60 * stack.flipSpeed }
+            // A tile set's windows as they are tiled: its frame.
+            Item {
+                id: setFrameItem
+                visible: stack.tiled
+                x: stack.setFrame.x
+                y: stack.setFrame.y
+                width: stack.setFrame.width
+                height: stack.setFrame.height
+                // The gap between a tile set's windows picks the set too.
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: stack.tiled
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => stack.clicked(stack.windows[0], mouse.button)
                 }
             }
 
-            KWin.WindowThumbnail {
-                anchors.fill: parent
-                smooth: true
-                antialiasing: true
-                client: card.window
+            Repeater {
+                id: cardRepeater
+                model: stack.shown
+                delegate: Item {
+                    id: card
+                    required property int index
+                    readonly property var window: stack.windows[index]
+                    readonly property bool front: index === 0
+                    readonly property bool raised: stack.raisedId !== "" && window && String(window.internalId) === stack.raisedId
+                    readonly property real restY: stack.tiled ? stack.setFrame.y + (window.y - stack.setBox.y) * stack.setScale
+                                                              : (stack.shown - 1 - index) * stack.peek
+                    readonly property bool lifted: raised && (stack.tiled || !front)
+                    // The window as drawn inside this card's box.
+                    readonly property rect painted: stack.fit(window, width, height)
+
+                    x: stack.tiled ? stack.setFrame.x + (window.x - stack.setBox.x) * stack.setScale : 0
+                    width: stack.tiled ? window.width * stack.setScale : stack.width
+                    height: stack.tiled ? window.height * stack.setScale
+                                        : Math.max(1, stack.height - (stack.shown - 1) * stack.peek - stack.labelHeight)
+                    // Back cards rise by their title bar's height when raised;
+                    // the front card never moves (rule 5.17).
+                    y: restY - (lifted ? stack.peek * 2.5 : 0)
+                    z: front ? 100 : 50 - index
+
+                    // Motion studies (alttab) and the decision log: 60 ms to
+                    // rise and 60 ms to drop, overlapping by 40 ms (authored;
+                    // the maintainer's decision of 2026-12-01 to build it).
+                    // The drop starts at once and the rise 20 ms later, so the
+                    // previous card drops first.
+                    readonly property real riseDelay: raised ? 20 * stack.flipSpeed : 0
+                    Behavior on y {
+                        SequentialAnimation {
+                            PauseAnimation { duration: card.riseDelay }
+                            NumberAnimation { duration: 60 * stack.flipSpeed; easing.type: Easing.OutCubic }
+                        }
+                    }
+
+                    function rects() {
+                        var p = frame.mapToGlobal(frame.pad, frame.pad);
+                        var drawn = [Math.round(p.x), Math.round(p.y), Math.round(face.width), Math.round(face.height)];
+                        return {
+                            window: String(window.internalId),
+                            painted: drawn,
+                            edge: edge.visible ? [drawn[0] - 2, drawn[1] - 2, drawn[2] + 4, drawn[3] + 4] : [],
+                            bar: bar.visible ? [drawn[0], drawn[1], drawn[2], Math.round(bar.height)] : [],
+                            lean: face.rotation
+                        };
+                    }
+
+                    // Unrotated, with room for the lean, the glow and the
+                    // badge: while the card leans it renders to a 4x
+                    // multisampled layer here, so the rotated edges are
+                    // smoothed (a layer on the rotated item itself only
+                    // smooths what is inside it, and clips the glow).
+                    Item {
+                        id: frame
+                        readonly property real pad: 8 + Math.ceil(Math.max(card.painted.width, card.painted.height) * Math.abs(Math.sin(stack.leanDegrees * Math.PI / 180)) / 2)
+                        x: card.painted.x - pad
+                        y: card.painted.y - pad
+                        width: card.painted.width + 2 * pad
+                        height: card.painted.height + 2 * pad
+                        layer.enabled: face.rotation !== 0
+                        layer.smooth: true
+                        layer.samples: 4
+
+                        Item {
+                            id: face
+                            x: frame.pad
+                            y: frame.pad
+                            width: card.painted.width
+                            height: card.painted.height
+                            rotation: card.lifted ? stack.leanDegrees : 0
+                            transformOrigin: Item.Center
+                            antialiasing: true
+                            Behavior on rotation {
+                                SequentialAnimation {
+                                    PauseAnimation { duration: card.riseDelay }
+                                    NumberAnimation { duration: 60 * stack.flipSpeed }
+                                }
+                            }
+
+                            KWin.WindowThumbnail {
+                                anchors.fill: parent
+                                smooth: true
+                                antialiasing: true
+                                client: card.window
+                            }
+                            // The aimed or raised card: an amber edge in a soft
+                            // glow (plates wov-tray, wov-spread).
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: -5
+                                color: "transparent"
+                                radius: Look.glowRadius
+                                antialiasing: true
+                                border.width: 5
+                                border.color: Look.glow
+                                visible: edge.visible
+                            }
+                            Rectangle {
+                                id: edge
+                                anchors.fill: parent
+                                anchors.margins: -2
+                                color: "transparent"
+                                radius: Look.cardRadius
+                                antialiasing: true
+                                border.width: 2
+                                border.color: stack.amber
+                                // A tile set is aimed as one (its frame).
+                                visible: card.raised || (card.front && stack.aimed && !stack.tiled)
+                            }
+                            // The raised card's title bar turns amber (rule 5.17).
+                            Rectangle {
+                                id: bar
+                                visible: card.raised
+                                width: parent.width
+                                height: Math.min(parent.height, Math.max(20, stack.peek * 2))
+                                radius: Look.cardRadius
+                                antialiasing: true
+                                color: stack.amber
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                    font.bold: true
+                                    font.pixelSize: 12
+                                    color: Look.onAccent
+                                    text: card.window ? card.window.caption : ""
+                                }
+                            }
+                            // A kept-on-top window carries a badge that pops
+                            // onto its corner (motion studies, ovspread: 160
+                            // ms). PLACEHOLDER glyph.
+                            Rectangle {
+                                width: 22
+                                height: 22
+                                radius: 11
+                                antialiasing: true
+                                x: parent.width - 16
+                                y: -6
+                                color: stack.amber
+                                scale: card.window && card.window.keepAbove ? 1 : 0
+                                visible: scale > 0
+                                Behavior on scale { NumberAnimation { duration: 160 * stack.speed; easing.type: Easing.OutBack } }
+                                Text { anchors.centerIn: parent; text: "▲"; font.pixelSize: 10; color: Look.onAccent }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: mouse => stack.clicked(card.window, mouse.button)
+                                onPressAndHold: stack.pressAndHold(card.window)
+                            }
+                        }
+                    }
+                }
             }
-            // The aimed or raised card: an amber edge in a soft glow (plates
-            // wov-tray, wov-spread).
+
+            // The tile set's frame (plate wov-tray): dashed amber; aimed, a
+            // solid amber edge in the glow around the whole set.
+            DashedBox {
+                x: stack.setFrame.x - 8
+                y: stack.setFrame.y - 8
+                width: stack.setFrame.width + 16
+                height: stack.setFrame.height + 16
+                stroke: Look.alpha(stack.amber, 0.55)
+                lineWidth: 1
+                visible: stack.tiled && !stack.dropTarget && !setEdge.visible
+            }
             Rectangle {
-                anchors.fill: parent
-                anchors.margins: -5
+                x: stack.setFrame.x - 9
+                y: stack.setFrame.y - 9
+                width: stack.setFrame.width + 18
+                height: stack.setFrame.height + 18
                 color: "transparent"
                 radius: Look.glowRadius
                 antialiasing: true
                 border.width: 5
                 border.color: Look.glow
-                visible: edge.visible
+                visible: setEdge.visible
             }
             Rectangle {
-                id: edge
-                anchors.fill: parent
-                anchors.margins: -2
+                id: setEdge
+                x: stack.setFrame.x - 6
+                y: stack.setFrame.y - 6
+                width: stack.setFrame.width + 12
+                height: stack.setFrame.height + 12
+                z: 150
                 color: "transparent"
                 radius: Look.cardRadius
                 antialiasing: true
                 border.width: 2
                 border.color: stack.amber
-                visible: card.raised || (card.front && stack.aimed)
+                visible: stack.tiled && stack.aimed && !stack.dropTarget
             }
-            // The raised card's title bar turns amber (rule 5.17).
-            Rectangle {
-                visible: card.raised
-                width: parent.width
-                height: Math.max(20, stack.peek * 2)
-                radius: Look.cardRadius
-                antialiasing: true
-                color: stack.amber
-                Text {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    font.bold: true
-                    font.pixelSize: 12
-                    color: Look.onAccent
-                    text: card.window ? card.window.caption : ""
-                }
-            }
-            // A kept-on-top window carries a badge that pops onto its corner
-            // (motion studies, ovspread: 160 ms). PLACEHOLDER glyph.
-            Rectangle {
-                width: 22
-                height: 22
-                radius: 11
-                antialiasing: true
-                x: parent.width - 16
-                y: -6
-                color: stack.amber
-                scale: card.window && card.window.keepAbove ? 1 : 0
-                visible: scale > 0
-                Behavior on scale { NumberAnimation { duration: 160 * stack.speed; easing.type: Easing.OutBack } }
-                Text { anchors.centerIn: parent; text: "\u25B2"; font.pixelSize: 10; color: Look.onAccent }
-            }
-            MouseArea {
+            // The drop target's frame: dashed amber (plate wov-group), the
+            // drop named on an amber pill.
+            DashedBox {
                 anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: mouse => stack.clicked(card.window, mouse.button)
-                onPressAndHold: stack.pressAndHold(card.window)
-            }
-        }
-    }
-
-    // The tile set's frame, and the drop target's: dashed amber (plates
-    // wov-tray, wov-group), the drop named on an amber pill.
-    DashedBox {
-        anchors.fill: parent
-        anchors.margins: -8
-        anchors.bottomMargin: stack.labelHeight - 8
-        stroke: Look.alpha(stack.amber, 0.55)
-        lineWidth: 1
-        visible: stack.tiled && !stack.dropTarget
-    }
-    DashedBox {
-        anchors.fill: parent
-        anchors.margins: -12
-        z: 200
-        radius: Look.dropFrameRadius
-        antialiasing: true
-        stroke: stack.amber
-        fill: Look.alpha(stack.amber, 0.06)
-        lineWidth: 2.5
-        visible: stack.dropTarget
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.top
-            anchors.bottomMargin: 4
-            width: dropName.implicitWidth + 24
-            height: dropName.implicitHeight + 8
-            radius: height / 2
-            antialiasing: true
-            color: stack.amber
-            Text { id: dropName; anchors.centerIn: parent; font.bold: true; color: Look.onAccent; text: stack.dropText }
-        }
-    }
-
-    // The group's name, and its window count on a chip (plate wov-tray).
-    Item {
-        id: label
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: nameText.implicitHeight
-        Row {
-            opacity: stack.nameOpacity
-            spacing: 10
-            x: stack.plain ? Math.max(0, (parent.width - width) / 2) : 0
-            // The group's badge (plate wov-tray), in the theme's badge colors.
-            Rectangle {
-                id: badge
-                visible: !stack.plain && Look.badges.length > 0 && stack.name !== ""
-                anchors.verticalCenter: nameText.verticalCenter
-                width: visible ? 22 : 0
-                height: 22
-                radius: 7
+                anchors.margins: -12
+                z: 200
+                radius: Look.dropFrameRadius
                 antialiasing: true
-                color: visible ? Look.badge(stack.name) : "transparent"
-                Text {
-                    anchors.centerIn: parent
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: Look.dim
-                    text: stack.name.charAt(0).toUpperCase()
+                stroke: stack.amber
+                fill: Look.alpha(stack.amber, 0.06)
+                lineWidth: 2.5
+                visible: stack.dropTarget
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.top
+                    anchors.bottomMargin: 4
+                    width: dropName.implicitWidth + 24
+                    height: dropName.implicitHeight + 8
+                    radius: height / 2
+                    antialiasing: true
+                    color: stack.amber
+                    Text { id: dropName; anchors.centerIn: parent; font.bold: true; color: Look.onAccent; text: stack.dropText }
                 }
             }
-            Text {
-                id: nameText
-                width: Math.min(implicitWidth, stack.width - (chip.visible ? chip.width + 10 : 0) - (badge.visible ? badge.width + 10 : 0))
-                elide: Text.ElideRight
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
-                color: stack.aimed ? stack.amber : Look.label
-                text: stack.name
-            }
-            Rectangle {
-                id: chip
-                visible: stack.windows.length > 1
-                anchors.verticalCenter: nameText.verticalCenter
-                width: count.implicitWidth + 18
-                height: count.implicitHeight + 4
-                radius: height / 2
-                antialiasing: true
-                color: Look.chip
-                Text {
-                    id: count
-                    anchors.centerIn: parent
-                    font.pixelSize: 12
-                    font.bold: true
-                    color: Look.label
-                    text: (stack.tiled ? "tile set \u00B7 " : "") + stack.windows.length + " windows"
+            // The group's name, and its window count on a chip (plate
+            // wov-tray). A small stack (the spread's row of other groups)
+            // keeps room for its name: the chip shows the count alone.
+            Item {
+                id: label
+                readonly property bool compact: stack.width < 220
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: nameText.implicitHeight
+                Row {
+                    id: labelRow
+                    opacity: stack.nameOpacity
+                    spacing: label.compact ? 6 : 10
+                    x: stack.plain ? Math.max(0, (parent.width - width) / 2) : 0
+                    // The group's badge (plate wov-tray), in the theme's badge
+                    // colors: the app's own icon (rule 1.13), or the name's
+                    // first letter when it has none.
+                    // A tile set's badge is two panes side by side, in amber
+                    // (plate wov-tray).
+                    Rectangle {
+                        id: badge
+                        visible: !stack.plain && Look.badges.length > 0 && stack.name !== ""
+                        anchors.verticalCenter: nameText.verticalCenter
+                        width: visible ? 22 : 0
+                        height: 22
+                        radius: 7
+                        antialiasing: true
+                        color: !visible || stack.tiled ? "transparent" : Look.badge(stack.name)
+                        Row {
+                            visible: stack.tiled
+                            anchors.centerIn: parent
+                            spacing: 2
+                            Repeater {
+                                model: 2
+                                Rectangle {
+                                    width: 7
+                                    height: 14
+                                    radius: 1.5
+                                    antialiasing: true
+                                    color: "transparent"
+                                    border.width: 1.5
+                                    border.color: stack.amber
+                                }
+                            }
+                        }
+                        Kirigami.Icon {
+                            id: appIcon
+                            anchors.centerIn: parent
+                            width: 16
+                            height: 16
+                            source: !stack.tiled && stack.windows.length > 0 && stack.windows[0] ? stack.windows[0].icon : ""
+                            visible: !stack.tiled && valid
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: !stack.tiled && !appIcon.valid
+                            font.pixelSize: 11
+                            font.bold: true
+                            color: Look.dim
+                            text: stack.name.charAt(0).toUpperCase()
+                        }
+                    }
+                    Text {
+                        id: nameText
+                        // At least 60 px of name before the chip gets room.
+                        width: Math.max(Math.min(implicitWidth, 60),
+                                        Math.min(implicitWidth, stack.width - (chip.visible ? chip.width + labelRow.spacing : 0) - (badge.visible ? badge.width + labelRow.spacing : 0)))
+                        elide: Text.ElideRight
+                        font.pixelSize: 15
+                        font.weight: Font.DemiBold
+                        color: stack.aimed ? stack.amber : Look.label
+                        text: stack.name
+                    }
+                    Rectangle {
+                        id: chip
+                        visible: stack.windows.length > 1
+                        anchors.verticalCenter: nameText.verticalCenter
+                        width: count.implicitWidth + (label.compact ? 12 : 18)
+                        height: count.implicitHeight + 4
+                        radius: height / 2
+                        antialiasing: true
+                        color: Look.chip
+                        Text {
+                            id: count
+                            anchors.centerIn: parent
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: Look.label
+                            text: label.compact ? String(stack.windows.length)
+                                : (stack.tiled ? "tile set \u00B7 " : "") + stack.windows.length + " windows"
+                        }
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onDoubleClicked: stack.labelDoubleClicked()
                 }
             }
-        }
-        MouseArea {
-            anchors.fill: parent
-            onDoubleClicked: stack.labelDoubleClicked()
         }
     }
 }
