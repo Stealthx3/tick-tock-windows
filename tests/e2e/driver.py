@@ -797,6 +797,16 @@ def case_keys():
     def view_after(m, pred, secs=3):
         return report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0 and pred(d), secs=secs)
 
+    # IN-17: Enter picks on its release, and only after a press made in the
+    # overview; one held down while it opens picks nothing.
+    fake("keydown", KEY["enter"], "sleep", 100)
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    view_after(m, lambda d: d.get("aimed", "") != "")
+    fake("keyup", KEY["enter"], "sleep", 500)
+    check("enter-held-while-opening-does-not-pick", overview_open(), "")
+    close_overview()
+
     m = mark()
     dbus("ShowOverview", "string:timepiece")
     v = view_after(m, lambda d: d.get("aimed", "") != "")
@@ -810,6 +820,22 @@ def case_keys():
     fake("key", RIGHT, "sleep", 300, "key", LEFT, "sleep", 300)
     v3 = view_after(m, lambda d: d.get("aimed") == order[0], secs=2) if order else None
     check("left-aims-back", v3 is not None, "")
+    # W-13: Shift+F10, like Menu, opens the aimed cell's pie on that cell, and
+    # W-20: the hint says what the pie wants.
+    if v3:
+        aimed = [c for c in v3["cells"] if c["key"] == v3["aimed"]][0]
+        m = mark()
+        fake("keydown", KEY["shift"], "sleep", 50, "key", 68, "sleep", 50, "keyup", KEY["shift"], "sleep", 500)
+        pie = report_after("window-pie-opened", m)
+        cx, cy = (pie or {}).get("center", [-1, -1])
+        r = aimed["rect"]
+        check("shift-f10-opens-the-pie-on-the-aimed-cell", pie is not None and r[0] <= cx <= r[0] + r[2] and r[1] <= cy <= r[1] + r[3],
+              json.dumps([pie and pie.get("center"), r]))
+        hint = view_after(m, lambda d: d.get("hint", "").startswith("Pick"), secs=2)
+        check("hint-while-the-pie-is-open", hint is not None, "")
+        m = mark()
+        fake("key", KEY["esc"], "sleep", 400)
+        report_after("window-pie-gone", m, secs=3)
     # Typing "bet" aims Beta's group; Enter switches to Beta one.
     m = mark()
     fake("key", BK, "sleep", 80, "key", EK, "sleep", 80, "key", TK, "sleep", 300)
@@ -848,8 +874,67 @@ def case_keys():
             ws = by_id("k")
             check("enter-in-a-spread-switches", sp2 is not None and ws.get(target, {}).get("active") and not overview_open(),
                   json.dumps([target, sp2 and sp2.get("aimed")]))
+            check("other-groups-heading-with-other-groups", sp.get("otherGroupsHeading") is True, "")
     else:
         check("spread-aims-a-window", False, "no Alpha cell")
+
+    # W-13: Up and Down move between rows (Ungrouped, six windows: two rows).
+    for i, t in enumerate(("Gamma one", "Gamma two", "Gamma three")):
+        start_window(t, "org.ticktock.test.gamma")
+    _, v = open_overview("timepiece")
+    mode = [x for x in (v or {}).get("modes", []) if x["mode"] == "ungrouped"]
+    if mode:
+        m = mark()
+        x, y = centre(mode[0]["rect"])
+        fake("move", x, y, "sleep", 100, "click", "left", "sleep", 600)
+        v = view_after(m, lambda d: d.get("mode") == "ungrouped" and len(d["cells"]) == 6 and d.get("aimed", "") != "")
+    rows = {}
+    for c in sorted((v or {}).get("cells", []), key=lambda c: c["rect"][1] + c["rect"][3] / 2):
+        cy = c["rect"][1] + c["rect"][3] / 2
+        key = next((k for k in rows if abs(k - cy) < c["rect"][3] / 2), cy)
+        rows.setdefault(key, []).append(c)
+    info("rows", json.dumps({k: [c["name"] for c in r] for k, r in rows.items()}))
+    if v and len(rows) >= 2:
+        first_row = rows[min(rows)]
+        second_row = rows[sorted(rows)[1]]
+        at = [c for c in v["cells"] if c["key"] == v["aimed"]][0]
+        m = mark()
+        fake("key", 108, "sleep", 300)  # Down
+        d = view_after(m, lambda d: d.get("aimed") != v["aimed"], secs=2)
+        below = [c for c in (d or {}).get("cells", []) if c["key"] == (d or {}).get("aimed")]
+        ax = at["rect"][0] + at["rect"][2] / 2
+        nearest = min(second_row, key=lambda c: abs(c["rect"][0] + c["rect"][2] / 2 - ax))
+        check("down-moves-to-the-next-row", at in first_row and bool(below) and below[0]["key"] == nearest["key"],
+              json.dumps([at["name"], below and below[0]["name"], nearest["name"]]))
+        m = mark()
+        fake("key", 103, "sleep", 300)  # Up
+        d = view_after(m, lambda d: d.get("aimed") == at["key"], secs=2)
+        check("up-moves-back", d is not None, "")
+        # W-14: moving the pointer over a cell aims it.
+        far = second_row[-1]
+        m = mark()
+        x, y = centre(far["rect"])
+        fake("move", x - 10, y - 10, "sleep", 100, "move", x, y, "sleep", 400)
+        d = view_after(m, lambda d: d.get("aimed") == far["key"], secs=2)
+        check("hover-aims", d is not None, far["name"])
+    else:
+        check("two-rows", False, json.dumps(rows and list(rows)))
+    close_overview()
+
+    # W-24: a spread with no other group has no "OTHER GROUPS" heading.
+    for t in ("Beta one", "Gamma one", "Gamma two", "Gamma three"):
+        run_action({"type": "window.close", "window": windows_by_title("t").get(t, {}).get("id", "")})
+    time.sleep(0.8)
+    _, v = open_overview("timepiece")
+    alpha = [c for c in (v or {}).get("cells", []) if A1 in c["windows"]]
+    if alpha and len(v["cells"]) == 1:
+        x, y = centre(alpha[0]["rect"])
+        m = mark()
+        fake("move", x, y, "sleep", 100, "click", "left", "sleep", 600)
+        sp = view_after(m, lambda d: d.get("spread", "") != "")
+        check("no-other-groups-no-heading", sp is not None and sp.get("otherGroupsHeading") is False, "")
+    else:
+        check("no-other-groups-no-heading", False, json.dumps(v and [c["name"] for c in v["cells"]]))
 
 
 def case_fallback():
@@ -951,6 +1036,9 @@ def case_custom():
     check("drop-on-a-window-starts-a-group", d is not None and d["target"] == "window:" + ids["Beta one"], json.dumps(d))
     view = report_after("overview-view", m, lambda d: d.get("renaming") != "", secs=2)
     check("new-group-name-ready-to-edit", view is not None and view["renaming"] == "New group", json.dumps(view)[:200])
+    # LW-25: the name's selection in the theme's colours.
+    check("name-selection-in-the-theme", view is not None and view.get("selection", [""])[0] == view["look"]["accent"],
+          json.dumps(view and [view.get("selection"), view["look"]]))
     m = mark()
     fake("key", 14, "sleep", 50, *sum([["key", LETTER[c], "sleep", 50] for c in "work"], []), "key", KEY["enter"], "sleep", 400)
     d = report_after("renamed", m)
