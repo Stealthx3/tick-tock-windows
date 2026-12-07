@@ -985,6 +985,271 @@ def case_custom():
     check("the-deck-has-them-too", d is not None and group_sets(d["groups"]) == sets, json.dumps(d)[:300])
 
 
+LETTERS = {"a": 30, "b": 48, "e": 18, "t": 20}
+
+
+def png_read(path):
+    """A PNG as (width, height, bytes per pixel, rows): standard library only."""
+    import struct
+    import zlib
+    data = open(path, "rb").read()
+    pos, idat, w, h, ct = 8, b"", 0, 0, 6
+    while pos < len(data):
+        n, typ = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        pos += 12 + n
+        if typ == b"IHDR":
+            w, h, _, ct = struct.unpack(">IIBB", body[:10])
+        elif typ == b"IDAT":
+            idat += body
+        elif typ == b"IEND":
+            break
+    bpp = {6: 4, 2: 3}[ct]
+    raw = zlib.decompress(idat)
+    stride = w * bpp
+    rows, prev, i = [], bytearray(stride), 0
+    for _ in range(h):
+        f = raw[i]
+        line = bytearray(raw[i + 1:i + 1 + stride])
+        i += 1 + stride
+        if f == 1:
+            for x in range(bpp, stride):
+                line[x] = (line[x] + line[x - bpp]) & 255
+        elif f == 2:
+            for x in range(stride):
+                line[x] = (line[x] + prev[x]) & 255
+        elif f == 3:
+            for x in range(stride):
+                line[x] = (line[x] + (((line[x - bpp] if x >= bpp else 0) + prev[x]) >> 1)) & 255
+        elif f == 4:
+            for x in range(stride):
+                a = line[x - bpp] if x >= bpp else 0
+                b = prev[x]
+                c = prev[x - bpp] if x >= bpp else 0
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(line)
+        prev = line
+    return w, h, bpp, rows
+
+
+def px(img, x, y):
+    w, h, bpp, rows = img
+    x, y = max(0, min(w - 1, int(x))), max(0, min(h - 1, int(y)))
+    o = x * bpp
+    return tuple(rows[y][o:o + 3])
+
+
+def dist(a, b):
+    return sum(abs(p - q) for p, q in zip(a, b))
+
+
+def colour(text):
+    t = text.lstrip("#")
+    t = t[-6:]
+    return tuple(int(t[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def grab(name):
+    """A screenshot for pixel checks (spectacle, through KWin's ScreenShot2),
+    or None where there is no spectacle."""
+    path = os.path.join(H, name + ".png")
+    try:
+        subprocess.run(["spectacle", "-b", "-n", "-f", "-o", path], stdout=APP_LOG, stderr=APP_LOG, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if not os.path.exists(path):
+        return None
+    folder = os.environ.get("TICKTOCK_TEST_SHOTS")
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "rb") as f, open(os.path.join(folder, "cards-" + name + ".png"), "wb") as g:
+            g.write(f.read())
+    return png_read(path)
+
+
+def soft_edge_fraction(img, x0, x1, y_top, span=14):
+    """Along a nearly horizontal edge near y_top, between x0 and x1: the share
+    of columns whose first pixel off the background is a blend (anti-aliased),
+    not a hard step. Low-contrast columns are left out."""
+    soft = total = 0
+    for x in range(int(x0), int(x1)):
+        col = [px(img, x, y) for y in range(int(y_top) - span, int(y_top) + span)]
+        bg = col[0]
+        for i in range(1, len(col) - 3):
+            if dist(col[i], bg) > 6:
+                inner = col[i + 3]
+                full = dist(inner, bg)
+                if full >= 30:
+                    total += 1
+                    t = dist(col[i], bg) / full
+                    if 0.12 < t < 0.88:
+                        soft += 1
+                break
+    return (soft / total if total else 0.0), total
+
+
+def gpu():
+    """Qt Quick on the GPU inside KWin (TICKTOCK_TEST_QUICK_BACKEND=): layers
+    are multisampled there, not with the software renderer."""
+    return os.environ.get("QT_QUICK_BACKEND", "") != "software"
+
+
+def aspect_ok(card, geometry):
+    pw, ph = card["painted"][2], card["painted"][3]
+    gw, gh = geometry[2], geometry[3]
+    if min(pw, ph, gw, gh) <= 0:
+        return False
+    return abs(pw / ph - gw / gh) <= 0.03 * gw / gh + 2.0 / ph
+
+
+def inside(r, outer, slack=2):
+    return (r[0] >= outer[0] - slack and r[1] >= outer[1] - slack
+            and r[0] + r[2] <= outer[0] + outer[2] + slack and r[1] + r[3] <= outer[1] + outer[3] + slack)
+
+
+def overlaps(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def case_cards():
+    """Each card's chrome follows its window as drawn (W-03); a tile set is
+    drawn as tiled and aimed as one (W-03, W-15); the raised card keeps its
+    amber edge and glow (W-01) and leans with smooth edges (W-02), as does a
+    dragged window; a dimmed stack is one picture (W-04)."""
+    ids = setup()
+    if not ids:
+        return
+    # W-04: a filter dims the Alpha stack (two windows); its back card must
+    # not show through the front one.
+    _, view = open_overview("timepiece")
+    if not view:
+        check("overview-view", False)
+        return
+    alpha = cell_with(view, ids["Alpha two"])
+    fake(*sum([["key", LETTERS[c], "sleep", 60] for c in "beta"], []), "sleep", 600)
+    img = grab("dimmed")
+    if img and alpha and len(alpha["cards"]) == 2:
+        front, back = alpha["cards"][0]["painted"], alpha["cards"][1]["painted"]
+        line_y = back[1] + back[3]  # the back card's lower edge, inside the front card
+        xs = range(front[0] + front[2] // 4, front[0] + 3 * front[2] // 4, 7)
+        if front[1] + 4 < line_y < front[1] + front[3] - 4:
+            diffs = [dist(px(img, x, line_y - 3), px(img, x, line_y + 3)) for x in xs]
+            check("W-04-dimmed-stack-is-one-picture", max(diffs) <= 9, json.dumps(diffs[:12]))
+        else:
+            check("W-04-dimmed-stack-is-one-picture", False, "back edge outside the front card " + json.dumps([front, back]))
+    else:
+        info("W-04 pixel check skipped", "screenshot" if img else "no screenshot", json.dumps(alpha)[:200])
+    fake("key", KEY["esc"], "sleep", 300)  # clears the filter
+    close_overview()
+
+    # A tile set (Alpha one left, Beta one right); Alpha two stays floating.
+    run_action({"type": "window.tile", "window": ids["Alpha one"], "side": "left"})
+    time.sleep(0.5)
+    run_action({"type": "window.tile", "window": ids["Beta one"], "side": "right"})
+    time.sleep(0.5)
+    geo = {w["id"]: w["geometry"] for w in probe("geo")["windows"]}
+    _, view = open_overview("timepiece")
+    if not view:
+        check("overview-view", False)
+        return
+    cards = [k for c in view["cells"] for k in c.get("cards", [])]
+    bad = [k for k in cards if not aspect_ok(k, geo[k["window"]])]
+    check("W-03-cards-drawn-as-their-windows", len(cards) == 3 and not bad, json.dumps(bad or cards)[:300])
+    accent = colour(view["look"]["accent"])
+
+    # W-03, W-15: Tile sets mode; the set is drawn as tiled, framed tightly,
+    # and aimed as one.
+    mode = [x for x in view["modes"] if x["mode"] == "tile-sets"][0]
+    m = mark()
+    x, y = centre(mode["rect"])
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 400)
+    view = report_after("overview-view", m, lambda d: d.get("mode") == "tile-sets" and any(c.get("setFrame") for c in d.get("cells", [])))
+    tset = [c for c in (view or {}).get("cells", []) if c.get("setFrame")]
+    if not tset:
+        check("W-03-tile-set-cell", False, json.dumps(view)[:300])
+        return
+    tset = tset[0]
+    frame = tset["setFrame"]
+    painted = [k["painted"] for k in tset["cards"]]
+    top = min(r[1] for r in painted)
+    bottom = max(r[1] + r[3] for r in painted)
+    check("W-03-tile-set-frame-is-tight", all(inside(r, frame) for r in painted) and abs(frame[1] - top) <= 3
+          and abs(frame[1] + frame[3] - bottom) <= 3, json.dumps([frame, painted]))
+    check("W-03-tile-set-drawn-as-tiled", len(painted) == 2 and abs(painted[0][1] - painted[1][1]) <= 2
+          and all(aspect_ok(k, geo[k["window"]]) for k in tset["cards"]), json.dumps(painted))
+    for _ in range(4):
+        if view and view.get("aimed") == tset["key"]:
+            break
+        m = mark()
+        fake("key", 106, "sleep", 200)  # Right
+        view = report_after("overview-view", m, lambda d: True, secs=2)
+    tset = [c for c in (view or {}).get("cells", []) if c["key"] == tset["key"]]
+    check("W-15-tile-set-aimed-as-one", bool(tset) and tset[0].get("setAimed") is True
+          and not any(k["edge"] for k in tset[0]["cards"]), json.dumps(tset)[:300])
+    close_overview()
+
+    # W-01, W-02, W-03: Alt+Tab raises Beta one, the back card of the tile set.
+    for t in ("Beta one", "Alpha one"):
+        run_action({"type": "window.activate", "window": ids[t]})
+        time.sleep(0.4)
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 1200)
+    view = report_after("overview-view", m, lambda d: d.get("flipping") and d.get("raised") == ids["Beta one"], secs=3)
+    img = grab("raised")
+    fake("keyup", KEY["alt"], "sleep", 400)
+    raised = [k for c in (view or {}).get("cells", []) for k in c.get("cards", []) if k["window"] == ids["Beta one"]]
+    if not raised:
+        check("W-03-raised-card", False, json.dumps(view)[:300])
+        return
+    r = raised[0]
+    p = r["painted"]
+    check("W-03-raised-bar-on-the-window", bool(r["bar"]) and r["bar"][1] == p[1] and r["bar"][3] < p[3]
+          and r["lean"] != 0, json.dumps(r))
+    check("W-03-raised-bar-clear-of-the-mode-switch", not any(overlaps(r["bar"], md["rect"]) for md in view["modes"]),
+          json.dumps([r["bar"], [md["rect"] for md in view["modes"]]]))
+    if img:
+        xc = p[0] + p[2] // 2
+        ring = [px(img, xc, p[1] - d) for d in (1, 2)]
+        bg = px(img, xc, p[1] - 14)
+        check("W-01-raised-card-keeps-its-edge", min(dist(c, accent) for c in ring) <= 90,
+              json.dumps([ring, accent]))
+        check("W-01-raised-card-keeps-its-glow", dist(px(img, xc, p[1] - 4), bg) >= 8,
+              json.dumps([px(img, xc, p[1] - 4), bg]))
+        if gpu():
+            frac, n = soft_edge_fraction(img, p[0] + p[2] // 4, p[0] + 3 * p[2] // 4, p[1] - 5)
+            check("W-02-leaning-card-edge-is-smooth", n >= 20 and frac >= 0.25, "%.2f of %d columns" % (frac, n))
+        else:
+            info("W-02 pixel check skipped (software Qt Quick)")
+    else:
+        info("W-01, W-02 pixel checks skipped (no screenshot)")
+
+    # W-02: a window dragged in Custom mode leans with smooth edges.
+    _, view = open_overview("timepiece")
+    mode = [x for x in view["modes"] if x["mode"] == "custom"][0]
+    m = mark()
+    x, y = centre(mode["rect"])
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 400)
+    view = report_after("overview-view", m, lambda d: d.get("mode") == "custom")
+    c = cell_with(view, ids["Alpha two"])
+    if c and gpu():
+        fx, fy = centre(c["rect"])
+        tx, ty = 200, 120  # the empty band left of the mode switch, above the cells
+        fake("move", fx, fy, "sleep", 100, "down", "left", "sleep", 150,
+             *sum([["move", fx + (tx - fx) * i // 5, fy + (ty - fy) * i // 5, "sleep", 60] for i in range(1, 6)], []),
+             "sleep", 400)
+        img = grab("dragged")
+        fake("up", "left", "sleep", 400)
+        if img:
+            g = geo[ids["Alpha two"]]
+            h = 220 * g[3] / g[2] * 1.03
+            frac, n = soft_edge_fraction(img, tx - 60, tx + 60, ty - h / 2)
+            check("W-02-dragged-window-edge-is-smooth", n >= 20 and frac >= 0.25, "%.2f of %d columns" % (frac, n))
+    else:
+        info("W-02 drag pixel check skipped")
+    close_overview()
+
+
 def case_input_probe():
     """Diagnostic (KWin 6.6.7): the pie's pointer input from one fake device
     versus a second one. Not registered with CTest; run run-e2e.sh by hand."""
