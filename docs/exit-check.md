@@ -15,4 +15,14 @@
 | Screen reader: list stands in for overview | hand check | Dell: start Orca; Meta+Tab speaks "Pie menu"; Up/Down speak windows, Enter switches. `e2e.reader` skipped (python-gobject missing here) |
 | Crash recovery (7.2) | pass | `e2e.crash` |
 | AT-SPI of the overview itself | not provable yet | Inside KWin, not on the bus (`docs/accessibility.md`) |
-| TilingSpeed / DesktopSwitchSpeed act | not provable yet | Declared only (`docs/status.md`) |
+| TilingSpeed / DesktopSwitchSpeed act | not provable yet | Declared only (`docs/status.md`); W-26, an integration decision |
+
+### Which checks run where (W-19, 2026-12-07)
+
+| Where | Runs | Skips, and why |
+|---|---|---|
+| CI (Arch containers) | core, `qml.*`, `host.service` | every `e2e.*`: no render node in the container (exit 77; SH-01, the shell's ci.yml) |
+| Dell, nested, CI defaults (software Qt Quick and GL) | every `e2e.*` but three | `fallback` (context pies are installed in Qt's QML folder there), `titlebar` (needs `TICKTOCK_TEST_CONTEXTPIES`), `reader` (python-gobject with Atspi is not installed); `cards` runs its rect checks, its pixel checks need spectacle and W-02 the GPU |
+| Dell, nested, GPU (`TICKTOCK_TEST_QUICK_BACKEND= TICKTOCK_TEST_SOFTWARE_GL=0`) | as above, plus `cards`' W-02 smoothness checks | the same three |
+
+So `titlebar` and `reader` ran last in M5 and the 7.3 work; rerun them where context pies' host and python-gobject are present (the shell's superbuild CI once SH-01 lands).
