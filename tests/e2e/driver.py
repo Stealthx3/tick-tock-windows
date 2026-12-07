@@ -349,6 +349,11 @@ def pie_on(view, window_id):
         c = cell_with(view, window_id)
         if c:
             x, y = centre(c["rect"])
+            # In a tile set the cell's centre is the gap between its windows,
+            # which stands for the set's front window: click the window's own.
+            card = [k for k in c.get("cards", []) if k["window"] == window_id] if c.get("setFrame") else []
+            if card:
+                x, y = centre(card[0]["painted"])
             m = mark()
             fake("move", x, y, "sleep", 100, "click", "right", "sleep", 300)
             pie = report_after("window-pie-opened", m, secs=2)
