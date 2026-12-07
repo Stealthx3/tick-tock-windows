@@ -339,7 +339,7 @@ def latest_view():
     return views[-1] if views else None
 
 
-def pie_on(view, window_id):
+def pie_on(view, window_id, fy=0.5):
     """Right-click the group holding window_id; returns the window-pie-opened
     report. The cells move after an action (a maximize, a minimize), so the
     latest layout is used when there is a newer one, and a pie that opened on
@@ -353,7 +353,10 @@ def pie_on(view, window_id):
             # which stands for the set's front window: click the window's own.
             card = [k for k in c.get("cards", []) if k["window"] == window_id] if c.get("setFrame") else []
             if card:
-                x, y = centre(card[0]["painted"])
+                r = card[0]["painted"]
+                x, y = r[0] + r[2] // 2, r[1] + int(r[3] * fy)
+            elif fy != 0.5:
+                y = c["rect"][1] + int(c["rect"][3] * fy)
             m = mark()
             fake("move", x, y, "sleep", 100, "click", "right", "sleep", 300)
             pie = report_after("window-pie-opened", m, secs=2)
@@ -608,7 +611,7 @@ def case_pie():
     check("new-window-starts-the-app", a is not None and a.get("result") == "ok", json.dumps(a))
     check("new-window-appears", bool(wait(lambda: "Beta new" in windows_by_title("nw"), 8)))
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0, secs=2) or view
-    pie = pie_on(view, ids["Beta one"])
+    pie = pie_on(view, ids["Beta one"], fy=0.25)  # high enough for the Close pull's rim
     m = click_slice(pie, "close")
     pie = report_after("window-pie-opened", m, lambda d: d.get("level", 1) >= 2, secs=2) or pie
     sl = slice_of(pie, "close")
