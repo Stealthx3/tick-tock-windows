@@ -297,4 +297,15 @@ QtObject {
     function ungroup(id) {
         customGroups = Grouping.ungroup(customGroups, id);
     }
+
+    // A closed window leaves its custom group (and the host's mirror).
+    property Connections windowsGone: Connections {
+        target: KWin.Workspace
+        function onWindowRemoved(w) {
+            var id = Actions.idOf(w);
+            if (shared.customGroups[id] !== undefined) {
+                shared.ungroup(id);
+            }
+        }
+    }
 }

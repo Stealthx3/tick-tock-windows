@@ -7,8 +7,11 @@
 #include <algorithm>
 
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -28,6 +31,7 @@ namespace
 // has no key and only tells the script to fetch queued actions.
 const QString OverviewShortcut = QStringLiteral("Tick-Tock Window Overview");
 const QString DoorbellShortcut = QStringLiteral("Tick-Tock Windows: run queued actions");
+const QString KWinService = QStringLiteral("org.kde.KWin");
 }
 
 namespace
@@ -52,7 +56,16 @@ KService::Ptr serviceFor(const QString &app)
 
 WindowsService::WindowsService(QObject *parent)
     : QObject(parent)
+    , m_keepAllReports(qEnvironmentVariableIsSet("TICKTOCK_WINDOWS_TEST_REPORTS"))
 {
+    // KWin gone (a crash or a restart) with the overview open: it is not open
+    // any more, and The Timepiece's button must not stay lit.
+    m_kwinWatcher = new QDBusServiceWatcher(KWinService, QDBusConnection::sessionBus(),
+                                            QDBusServiceWatcher::WatchForUnregistration, this);
+    connect(m_kwinWatcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+        m_pendingSource.clear();
+        setOverviewOpen(false);
+    });
     // The KWin side asks again when rung.
     connect(&m_reader, &Reader::screenReaderChanged, this, &WindowsService::ringDoorbell);
     connect(&m_reader, &Reader::report, this, [this](const QString &event, const QJsonObject &data) {
@@ -106,6 +119,7 @@ QStringList WindowsService::reports() const
 void WindowsService::ShowOverview(const QString &source)
 {
     m_pendingSource = source.isEmpty() ? QStringLiteral("dbus") : source;
+    m_pendingSince.start();
     invokeKWinShortcut(OverviewShortcut);
 }
 
@@ -140,15 +154,27 @@ void WindowsService::RunAction(const QString &actionJson)
     }
     const QString type = action.value(QLatin1String("type")).toString();
     const QString window = action.value(QLatin1String("window")).toString();
+    // The KWin side's test probes report every window and can switch the
+    // theme: for the tests only.
+    if (type.startsWith(QLatin1String("probe.")) && !m_keepAllReports) {
+        reportAction(type, window, QStringLiteral("tests-only"));
+        return;
+    }
     // Force close ends the window's process, as KWin's own Kill does. The
     // KWin side adds the process id; without one the action goes there first.
+    // A process id from anyone else is dropped: the action goes to KWin, which
+    // finds the window's own.
     if (type == QLatin1String("window.force-close") && action.contains(QLatin1String("pid"))) {
+        if (!callerIsKWin()) {
+            QJsonObject toKWin = action;
+            toKWin.remove(QLatin1String("pid"));
+            m_actions.append(toKWin);
+            invokeKWinShortcut(DoorbellShortcut);
+            return;
+        }
         const qint64 pid = action.value(QLatin1String("pid")).toInteger();
         const bool ok = pid > 1 && pid != qint64(::getpid()) && ::kill(pid_t(pid), SIGKILL) == 0;
-        Report(QStringLiteral("action"), QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("type"), type},
-                                                                                       {QStringLiteral("window"), window},
-                                                                                       {QStringLiteral("result"), ok ? QStringLiteral("ok") : QStringLiteral("failed")}})
-                                                                 .toJson(QJsonDocument::Compact)));
+        reportAction(type, window, ok ? QStringLiteral("ok") : QStringLiteral("failed"));
         return;
     }
     // Window rules: KWin's rules page for this window, started the way KWin's
@@ -219,7 +245,11 @@ void WindowsService::SetCustomGroups(const QString &groupsJson)
 
 QString WindowsService::TakeOverviewSource()
 {
-    return std::exchange(m_pendingSource, QString());
+    // A ShowOverview whose shortcut never opened the overview (the effect off,
+    // KWin busy) must not name a later opening.
+    const bool fresh = m_pendingSince.isValid() && m_pendingSince.elapsed() <= PendingSourceMs;
+    const QString source = std::exchange(m_pendingSource, QString());
+    return fresh ? source : QString();
 }
 
 QString WindowsService::TakeActions()
@@ -249,25 +279,50 @@ QString WindowsService::AppNames(const QString &idsJson) const
 void WindowsService::Report(const QString &event, const QString &json)
 {
     const QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
-    const bool wasOpen = m_overviewOpen;
     if (event == QLatin1String("overview-opened")) {
-        m_overviewOpen = true;
         m_overviewSource = o.value(QLatin1String("source")).toString();
+        setOverviewOpen(true);
     } else if (event == QLatin1String("overview-closed")) {
-        m_overviewOpen = false;
-    }
-    if (m_overviewOpen != wasOpen) {
-        // For The Timepiece's lit overview button (docs/dbus-api.md).
-        QDBusMessage changed = QDBusMessage::createSignal(QStringLiteral("/Windows"),
-                                                          QStringLiteral("org.freedesktop.DBus.Properties"),
-                                                          QStringLiteral("PropertiesChanged"));
-        changed << QStringLiteral("org.ticktock.Windows")
-                << QVariantMap{{QStringLiteral("OverviewOpen"), m_overviewOpen}, {QStringLiteral("OverviewSource"), m_overviewSource}}
-                << QStringList();
-        QDBusConnection::sessionBus().send(changed);
+        setOverviewOpen(false);
     }
     m_reports.append(event + QLatin1Char(' ') + json);
+    if (!m_keepAllReports && m_reports.size() > MaxReports) {
+        m_reports.remove(0, m_reports.size() - MaxReports);
+    }
     Q_EMIT Reported(event, json);
+}
+
+void WindowsService::setOverviewOpen(bool open)
+{
+    if (m_overviewOpen == open) {
+        return;
+    }
+    m_overviewOpen = open;
+    // For The Timepiece's lit overview button (docs/dbus-api.md).
+    QDBusMessage changed = QDBusMessage::createSignal(QStringLiteral("/Windows"),
+                                                      QStringLiteral("org.freedesktop.DBus.Properties"),
+                                                      QStringLiteral("PropertiesChanged"));
+    changed << QStringLiteral("org.ticktock.Windows")
+            << QVariantMap{{QStringLiteral("OverviewOpen"), m_overviewOpen}, {QStringLiteral("OverviewSource"), m_overviewSource}}
+            << QStringList();
+    QDBusConnection::sessionBus().send(changed);
+}
+
+bool WindowsService::callerIsKWin() const
+{
+    if (!calledFromDBus()) {
+        return true; // from inside this process (the reader's list)
+    }
+    const QDBusReply<QString> owner = connection().interface()->serviceOwner(KWinService);
+    return owner.isValid() && owner.value() == message().service();
+}
+
+void WindowsService::reportAction(const QString &type, const QString &window, const QString &result)
+{
+    Report(QStringLiteral("action"), QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("type"), type},
+                                                                                   {QStringLiteral("window"), window},
+                                                                                   {QStringLiteral("result"), result}})
+                                                             .toJson(QJsonDocument::Compact)));
 }
 
 QString WindowsService::ReportsJson() const

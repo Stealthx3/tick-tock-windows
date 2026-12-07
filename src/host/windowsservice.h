@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <QDBusContext>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
@@ -17,7 +19,9 @@
 
 #include "reader.h"
 
-class WindowsService : public QObject
+class QDBusServiceWatcher;
+
+class WindowsService : public QObject, protected QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.ticktock.Windows")
@@ -26,10 +30,16 @@ class WindowsService : public QObject
     // and for the tests.
     Q_PROPERTY(bool OverviewOpen READ overviewOpen)
     Q_PROPERTY(QString OverviewSource READ overviewSource)
-    // For tests only: every report, one "event json" line each, oldest first.
+    // For tests: the reports, one "event json" line each, oldest first. Every
+    // one with TICKTOCK_WINDOWS_TEST_REPORTS set, else the last MaxReports.
     Q_PROPERTY(QStringList Reports READ reports)
 
 public:
+    /// Reports kept outside tests: enough to read what just happened.
+    static constexpr int MaxReports = 256;
+    /// How long a ShowOverview's way in waits for the overview to ask.
+    static constexpr int PendingSourceMs = 2000;
+
     explicit WindowsService(QObject *parent = nullptr);
 
     bool overviewOpen() const;
@@ -53,6 +63,8 @@ public Q_SLOTS:
 
     /// Queues one window action for the KWin script (docs/dbus-api.md, "Window
     /// actions"), for example {"type":"window.tile","window":"{uuid}","side":"left"}.
+    /// A force close's "pid" is used only from KWin itself; the test probes
+    /// ("probe.*") only with TICKTOCK_WINDOWS_TEST_REPORTS set.
     void RunAction(const QString &actionJson);
 
     /// Whether the window (its internalId, with or without braces) is in one
@@ -98,12 +110,20 @@ Q_SIGNALS:
 
 private:
     void invokeKWinShortcut(const QString &name);
+    void setOverviewOpen(bool open);
+    /// Whether the D-Bus call being handled comes from KWin (org.kde.KWin's
+    /// owner); a call from inside this process counts as trusted too.
+    bool callerIsKWin() const;
+    void reportAction(const QString &type, const QString &window, const QString &result);
 
     Reader m_reader;
     QString m_pendingSource;
+    QElapsedTimer m_pendingSince;
     QJsonArray m_actions;
     bool m_overviewOpen = false;
     QString m_overviewSource;
     QStringList m_reports;
+    const bool m_keepAllReports;
+    QDBusServiceWatcher *m_kwinWatcher = nullptr;
     QJsonObject m_customGroups;
 };
