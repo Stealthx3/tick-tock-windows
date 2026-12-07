@@ -1,5 +1,16 @@
 # Status
 
+## Audit fix pass (2026-12-07)
+
+The pre-checklist audit (Planning phase, Audit-2026-12-06, `windows.md`) found 3 major, 18 minor and 5 polish issues; integration routed in more from the live walk and the other threads' audits.
+
+- Merged: #40, overview cards (W-01, W-02, W-03, W-04, W-06, W-15, W-23, LW-24): the chrome follows each window as drawn, leaning edges are smooth, tile sets are drawn as tiled. New e2e case `cards` (rects; pixel checks with spectacle, W-02 only with Qt Quick on the GPU).
+- Open and tested together on the Dell (GPU, 2026-12-07): #41 LW-01 (Meta+Tab read back), #42 host (W-07, W-08, W-09, W-10, W-11, W-18, W-25; unit test `host.service`), #43 input (IN-17, W-13, W-14, W-20, W-24, LW-25), #44 reader list colours (W-17), #45 capability flags and `CanGroup` (F-16), #46 tile sets per desktop (W-16), #47 Group with… (LW-61, LW-62).
+- Design questions, left open: the By app hint offers a drag that works only in Custom (W-05; plate 1 prints that hint, plate 4 says Custom only); whether unrelated quick tiles form a set (W-16); TilingSpeed and DesktopSwitchSpeed, declared but unused (W-26).
+- Elsewhere: the Meta+Tab repair at login (LW-01, tick-tock-shell); the kwinrc edge-tiling keys in `[Windows]` (W-12, shell); the title bar pie's app name (LW-41, context pies); the hub's Home click (LW-14, pie engine).
+- Polish not done: thumbnails have no mipmaps at small sizes (W-21; KWin's WindowThumbnail has no option); subpixel fringes in the nested session (W-22; check live first); the dragged card's deeper shadow (needs a themes `overview` token).
+- CI runs no e2e test: no render node in the containers (SH-01, the shell fixes ci.yml). Until then the e2e run on the Dell; see `docs/exit-check.md` for which ran where.
+
 ## Speed keys for tiling and desktop switching (2026-12-04, check 6.4)
 
 `[Windows] TilingSpeed` and `DesktopSwitchSpeed` are in `windowssettings.kcfg` (default "all": follow `[Animation] AllEffects`). **Declared only:** Tick-Tock animates neither. Screen-edge tiling and the pie's tile actions are KWin's quick tiling, and desktop switching is KWin's own effect, so changing these keys does nothing yet. Making them act needs KWin's effects to be driven by them (open point, for the integration session).
@@ -238,6 +249,7 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
   - the drop's slide-in: built (260 ms, see Overview motion below).
 - **Group with…** switches the overview to Custom mode; the next group picked is the one joined (the maintainer's decision, 2026-12-01).
 - **Group with… and Ungroup from the title bar's pie:** built. The KWin script runs both from `RunAction`: Group with… switches to Custom mode, marks the window as waiting (`Shared.pendingGroupWith`, now shared by every screen's overview) and opens the overview (`ShowOverview("group-with")`), where the next group picked is joined, as from the overview's own pie; Esc drops the wait, and closing the overview too. Ungroup takes the window out of its custom group. e2e case `groupwith` (and `titlebar` for Group with…).
+- **Group with… in the title bar's pie:** enabled only when the window can be grouped, `org.ticktock.Windows.CanGroup(s window) → b` (#45, F-16). The Custom mode Group with… switches to lasts for that opening (#47, LW-62), and a prompt names the waiting window (LW-61).
 - **Ungroup in the title bar's pie:** `org.ticktock.Windows.Grouped(s window) → b` (decided by the integration session, 2026-11-30). The KWin side mirrors the custom groups to the host (`SetCustomGroups`) on every change and on every doorbell; the host rings the doorbell once when it starts. Context pies' host reads `Grouped` before it builds the pie. e2e case `groupwith`.
 - **Alt+Tab quick tap and Shift+Tab** (case study p. 54; plan section 10): KWin's own TabBox behaviour, kept (the maintainer's decision 26, 2026-12-01).
   - A quick Alt+Tab switches to the previous window, and the deck shows only if Alt is held past KWin's delay.
@@ -264,6 +276,8 @@ e2e case `live`: a window opened while the overview is up appears in it; a sprea
 
 ## Interface needs
 
+- **Meta+Tab for the overview, repaired at every login (tick-tock-shell, LW-01):** the effect's ShortcutHandler sets no default, and kglobalaccel keeps the `none` it stored if the effect registered while Meta+Tab was still taken. The session should write `Tick-Tock Window Overview=Meta+Tab,Meta+Tab,Tick-Tock: window overview` whenever the stored value is empty or `none,none` (proposal in the shared notes, `windows-fixpass-answers.md`). `e2e.ways` reads the stored key back (#41).
+- **From tick-tock-context-pies:** read `CanGroup` with `Grouped` for the title bar pie's Group with… (F-16), and show the app's display name on the hub (LW-41; `AppNames` here, or KService).
 - **Meta+Tab for the overview (tick-tock-shell's session setup; done in shell#34, which writes these on the first Tick-Tock login):** KWin's own "Walk Through Windows" defaults to Meta+Tab as well as Alt+Tab, and registers before our effect, so Meta+Tab opens the deck. Plasma's "Walk through activities" (plasmashell) also takes Meta+Tab. kglobalaccel reads only the user's `~/.config/kglobalshortcutsrc` (an XDG `session/xdg` copy is ignored, tried in the lab), so the session must write these entries there, for example on first login or with a kconf_update script. The e2e harness (`tests/e2e/run-e2e.sh`) writes exactly these lines:
   - `[kwin] Walk Through Windows=Alt+Tab,Meta+Tab\tAlt+Tab,Walk Through Windows`
   - `[kwin] Walk Through Windows (Reverse)=Alt+Shift+Tab,Meta+Shift+Tab\tAlt+Shift+Tab,Walk Through Windows (Reverse)`
