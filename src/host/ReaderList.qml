@@ -29,6 +29,19 @@ Rectangle {
     signal dismissed()
     signal said(string text)    // what was just announced, for the tests
 
+    // The active theme's colours (tick-tock-themes' ThemePalette), or the
+    // system palette where the themes module is missing.
+    property QtObject themed: null
+    SystemPalette { id: system; colorGroup: SystemPalette.Active }
+    readonly property QtObject colors: themed ?? system
+    Component.onCompleted: {
+        try {
+            themed = Qt.createQmlObject("import org.ticktock.themes\nThemePalette {}", list, "TickTockReaderPalette");
+        } catch (e) {
+            themed = null; // the system palette
+        }
+    }
+
     readonly property var modes: ["app", "tile-sets", "custom", "ungrouped"]
     readonly property var modeNames: [qsTr("By app"), qsTr("Tile sets"), qsTr("Custom"), qsTr("Ungrouped")]
 
@@ -228,7 +241,7 @@ Rectangle {
         return true;
     }
 
-    color: "#202020"
+    color: colors.window
     focus: true
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Pie menu")
@@ -252,9 +265,15 @@ Rectangle {
                 required property var modelData
                 required property int index
                 readonly property bool aimed: index === list.current
+                objectName: "row" + index
                 width: ListView.view.width
                 height: label.implicitHeight + 16
-                color: aimed ? "#505050" : "transparent"
+                // The aimed row in the theme's highlight, with a 2 px outline
+                // of it (a focus indicator, WCAG 2.2: 3:1 against the list).
+                color: aimed ? list.colors.highlight : "transparent"
+                radius: 4
+                border.width: aimed ? 2 : 0
+                border.color: list.colors.highlight
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: modelData.label
                 Accessible.description: modelData.detail
@@ -268,9 +287,12 @@ Rectangle {
                 }
                 Text {
                     id: label
+                    objectName: "label"
                     anchors.verticalCenter: parent.verticalCenter
                     x: 12
-                    color: "white"
+                    width: parent.width - 24
+                    elide: Text.ElideRight
+                    color: delegate.aimed ? list.colors.highlightedText : list.colors.windowText
                     font.pixelSize: 18
                     text: list.spoken(delegate.modelData)
                     Accessible.ignored: true

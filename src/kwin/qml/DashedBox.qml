@@ -7,7 +7,7 @@ import QtQuick.Shapes
 
 Item {
     id: box
-    property color stroke: "white"
+    property color stroke: Look.accent // every user sets its own
     property color fill: "transparent"
     property real lineWidth: 2
     property real radius: 14
