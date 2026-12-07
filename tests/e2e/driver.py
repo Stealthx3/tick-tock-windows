@@ -306,19 +306,24 @@ def latest_view():
 
 def pie_on(view, window_id):
     """Right-click the group holding window_id; returns the window-pie-opened
-    report. Once more on the latest layout if the cells had moved (after a
-    maximize, say)."""
-    for attempt in range(2):
+    report. The cells move after an action (a maximize, a minimize), so the
+    latest layout is used when there is a newer one, and a pie that opened on
+    another window is closed and the click tried again."""
+    for attempt in range(3):
+        view = latest_view() or view
         c = cell_with(view, window_id)
         if c:
             x, y = centre(c["rect"])
             m = mark()
             fake("move", x, y, "sleep", 100, "click", "right", "sleep", 300)
-            pie = report_after("window-pie-opened", m, secs=3 if attempt else 2)
-            if pie:
+            pie = report_after("window-pie-opened", m, secs=2)
+            if pie and pie.get("window", window_id) == window_id:
                 return pie
+            if pie:
+                m = mark()
+                fake("key", KEY["esc"], "sleep", 300)
+                report_after("window-pie-gone", m, secs=3)
         time.sleep(0.8)
-        view = latest_view()
     return None
 
 
