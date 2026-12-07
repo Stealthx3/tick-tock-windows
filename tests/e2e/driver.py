@@ -897,7 +897,12 @@ def case_keys():
     if v and len(rows) >= 2:
         first_row = rows[min(rows)]
         second_row = rows[sorted(rows)[1]]
+        # Up first: the aim is then in the top row, whichever it started in.
+        m = mark()
+        fake("key", 103, "sleep", 300)
+        v = view_after(m, lambda d: d.get("aimed") in [c["key"] for c in first_row], secs=2) or v
         at = [c for c in v["cells"] if c["key"] == v["aimed"]][0]
+        at = next((c for c in first_row if c["key"] == at["key"]), at)
         m = mark()
         fake("key", 108, "sleep", 300)  # Down
         d = view_after(m, lambda d: d.get("aimed") != v["aimed"], secs=2)
@@ -926,6 +931,12 @@ def case_keys():
         run_action({"type": "window.close", "window": windows_by_title("t").get(t, {}).get("id", "")})
     time.sleep(0.8)
     _, v = open_overview("timepiece")
+    mode = [x for x in (v or {}).get("modes", []) if x["mode"] == "app"]
+    if mode:  # the mode stays Ungrouped from above
+        m = mark()
+        x, y = centre(mode[0]["rect"])
+        fake("move", x, y, "sleep", 100, "click", "left", "sleep", 600)
+        v = view_after(m, lambda d: d.get("mode") == "app", secs=3) or v
     alpha = [c for c in (v or {}).get("cells", []) if A1 in c["windows"]]
     if alpha and len(v["cells"]) == 1:
         x, y = centre(alpha[0]["rect"])
