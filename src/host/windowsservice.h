@@ -12,6 +12,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -58,6 +59,9 @@ public Q_SLOTS:
     /// Whether the window (its internalId, with or without braces) is in one
     /// of the overview's custom groups, for the title bar pie's Ungroup.
     bool Grouped(const QString &window) const;
+    /// Whether the window (its internalId) can join a group: one the overview
+    /// shows, with another to join (the window pie's Group with…).
+    bool CanGroup(const QString &window) const;
 
     // For the KWin side.
     /// The way in the last ShowOverview named, once; empty when the overview
@@ -78,6 +82,9 @@ public Q_SLOTS:
     /// The overview's custom groups, as a JSON object window id -> group name.
     /// The KWin side sends them on every change and on every doorbell.
     void SetCustomGroups(const QString &groupsJson);
+    /// The windows that can be grouped, as a JSON array of ids; the KWin side
+    /// sends it on every window change and every doorbell.
+    void SetGroupable(const QString &idsJson);
 
     // The screen-reader mode (reader.h).
     /// Whether a screen reader runs (org.a11y.Status ScreenReaderEnabled).
@@ -106,4 +113,5 @@ private:
     QString m_overviewSource;
     QStringList m_reports;
     QJsonObject m_customGroups;
+    QSet<QString> m_groupable;
 };

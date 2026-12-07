@@ -189,6 +189,29 @@ bool WindowsService::Grouped(const QString &window) const
     return m_customGroups.contains(id) || m_customGroups.contains(window);
 }
 
+namespace
+{
+QString braced(const QString &window)
+{
+    const QString id = window.trimmed();
+    return id.startsWith(QLatin1Char('{')) ? id : QLatin1Char('{') + id + QLatin1Char('}');
+}
+}
+
+bool WindowsService::CanGroup(const QString &window) const
+{
+    return m_groupable.contains(braced(window));
+}
+
+void WindowsService::SetGroupable(const QString &idsJson)
+{
+    m_groupable.clear();
+    const QJsonArray ids = QJsonDocument::fromJson(idsJson.toUtf8()).array();
+    for (const QJsonValue &v : ids) {
+        m_groupable.insert(braced(v.toString()));
+    }
+}
+
 QString WindowsService::Speeds() const
 {
     // tick-tock-themes' docs/settings-conventions.md: [Animation] AllEffects,

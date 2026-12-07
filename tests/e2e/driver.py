@@ -701,6 +701,28 @@ def case_groupwith():
     run_action({"type": "window.group-with", "window": "{no-such-window}"})
     a = report_after("action", m, lambda d: d.get("type") == "window.group-with")
     check("unknown-window-refused", a is not None and a.get("result") == "no-window" and not overview_open(), json.dumps(a))
+
+    # F-16: whether a window can be grouped, for the title bar pie (CanGroup)
+    # and the overview's own pie: not with no other window to join.
+    def can_group(w):
+        return dbus("CanGroup", "string:" + w).endswith("true")
+    check("can-group-with-others", bool(wait(lambda: can_group(A), 3)), "")
+    check("cannot-group-an-unknown-window", not can_group("{no-such-window}"), "")
+    for t, i in ids.items():
+        if i != A:
+            run_action({"type": "window.close", "window": i})
+    check("cannot-group-alone", bool(wait(lambda: not can_group(A), 5)), "")
+    _, view = open_overview("timepiece")
+    pie = pie_on(view, A)
+    if pie:
+        m = click_slice(pie, "move-to")
+        level = report_after("window-pie-opened", m, lambda d: d.get("level", 1) >= 2, secs=2)
+        sl = slice_of(level, "group-with") if level else None
+        check("group-with-dimmed-alone", sl is not None and sl["enabled"] is False, json.dumps(sl))
+    else:
+        check("group-with-dimmed-alone", False, "no pie")
+
+
 def parse(raw):
     try:
         return json.loads(raw)
