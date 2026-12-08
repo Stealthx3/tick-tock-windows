@@ -1941,6 +1941,14 @@ def main():
     except Exception as e:  # a crash in the driver is a failure, not a hang
         check("driver", False, repr(e))
     info("reports", json.dumps([r for r in reports() if r["event"] != "windows"])[-6000:])
+    # Without tick-tock-input's matrix the pie inside KWin takes no keys or
+    # clicks, and the cases fail far from the cause: say so.
+    try:
+        missing = "cannot read the input matrix" in open(os.path.join(H, "kwin.log"), errors="replace").read()
+    except OSError:
+        missing = False
+    if missing:
+        check("input-matrix-readable", False, "KWin's PieInputArea found no matrix: set TICKTOCK_INPUT_MATRIX")
     out("done")
 
 
