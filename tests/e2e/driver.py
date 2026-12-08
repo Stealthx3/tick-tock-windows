@@ -339,11 +339,12 @@ def latest_view():
     return views[-1] if views else None
 
 
-def pie_on(view, window_id, fy=0.5):
+def pie_on(view, window_id, fy=0.5, exact=True):
     """Right-click the group holding window_id; returns the window-pie-opened
     report. The cells move after an action (a maximize, a minimize), so the
     latest layout is used when there is a newer one, and a pie that opened on
-    another window is closed and the click tried again."""
+    another window is closed and the click tried again (exact=False takes
+    whichever window the group's pie opens on: its front one)."""
     for attempt in range(3):
         view = latest_view() or view
         c = cell_with(view, window_id)
@@ -360,7 +361,7 @@ def pie_on(view, window_id, fy=0.5):
             m = mark()
             fake("move", x, y, "sleep", 100, "click", "right", "sleep", 300)
             pie = report_after("window-pie-opened", m, secs=2)
-            if pie and pie.get("window", window_id) == window_id:
+            if pie and (not exact or pie.get("window", window_id) == window_id):
                 return pie
             if pie:
                 m = mark()
@@ -628,7 +629,7 @@ def case_pie():
     # the window the pie opened on (a group's front window).
 
     opened, view = open_overview("timepiece")
-    pie = pie_on(view, tiled_left)  # Beta one is closed by now
+    pie = pie_on(view, tiled_left, exact=False)  # its group's front window; Beta one is closed by now
     target = pie["window"]
     m = choose(pie, "tile-left", "tile-top-left")
     report_after("action", m, lambda d: d.get("type") == "window.tile")
