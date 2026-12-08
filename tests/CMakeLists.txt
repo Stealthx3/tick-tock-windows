@@ -67,6 +67,19 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND PYTHON3_EXECUTABLE AND Pl
     # TICKTOCK_INPUT_MATRIX, or it is taken from lab-deps.sh's prefix.
     set(TICKTOCK_INPUT_MATRIX "" CACHE FILEPATH "tick-tock-input's desktop-release1.json, for the end-to-end tests")
     set(_matrix "${TICKTOCK_INPUT_MATRIX}")
+    # In tick-tock-shell's build, tick-tock-input is fetched beside this
+    # project (FetchContent), and its matrix is in that source tree. Without
+    # a matrix the pie inside KWin takes no keys or clicks (PieInputArea:
+    # "cannot read the input matrix").
+    if(NOT _matrix)
+        if(NOT ticktockinput_SOURCE_DIR)
+            include(FetchContent)
+            FetchContent_GetProperties(TickTockInput)
+        endif()
+        if(ticktockinput_SOURCE_DIR AND EXISTS "${ticktockinput_SOURCE_DIR}/data/desktop-release1.json")
+            set(_matrix "${ticktockinput_SOURCE_DIR}/data/desktop-release1.json")
+        endif()
+    endif()
     if(NOT _matrix AND TICKTOCK_DEPS_QML_DIR)
         # <prefix>/lib/qml or, on Debian and Ubuntu, <prefix>/lib/<arch>/qml.
         foreach(_up ../.. ../../..)
