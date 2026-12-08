@@ -637,12 +637,12 @@ def case_pie():
     g = by_id("corner")[target]["geometry"]
     check("tile-top-left-is-the-top-left-quarter", g == [0, 0, 640, 400], json.dumps(g))
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0, secs=2) or view
-    pie = pie_on(view, target)
+    pie = pie_on(view, target, exact=False)
     m = choose(pie, "keep-on-top", "keep-below")
     a = report_after("action", m, lambda d: d.get("type") == "window.keep-below")
     check("keep-below-flips", a is not None and by_id("kb")[a["window"]]["keepBelow"], json.dumps(a))
     fake("key", KEY["esc"], "sleep", 300, "key", KEY["esc"], "sleep", 300)
-    pie = pie_on(view, target)
+    pie = pie_on(view, target, exact=False)  # kept below, it is no longer its group's front
     m = choose(pie, "maximize", "fullscreen")
     a = report_after("action", m, lambda d: d.get("type") == "window.fullscreen")
     check("fullscreen-flips", a is not None and by_id("fs")[a["window"]]["fullScreen"], json.dumps(a))
