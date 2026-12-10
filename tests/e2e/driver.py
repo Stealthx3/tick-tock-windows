@@ -334,8 +334,11 @@ def centre(rect):
     return rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
 
 
-def latest_view():
-    views = [r["data"] for r in reports() if r["event"] == "overview-view" and r["data"].get("cells")]
+def latest_view(screen=None):
+    """The newest overview-view report with cells, of `screen` when given
+    (each screen's overview reports its own)."""
+    views = [r["data"] for r in reports() if r["event"] == "overview-view" and r["data"].get("cells")
+             and (screen is None or r["data"].get("screen") == screen)]
     return views[-1] if views else None
 
 
@@ -346,7 +349,7 @@ def pie_on(view, window_id, fy=0.5, exact=True):
     another window is closed and the click tried again (exact=False takes
     whichever window the group's pie opens on: its front one)."""
     for attempt in range(3):
-        view = latest_view() or view
+        view = latest_view((view or {}).get("screen")) or view
         c = cell_with(view, window_id)
         if c:
             x, y = centre(c["rect"])
@@ -1122,7 +1125,7 @@ def case_live():
     check("empty-spread-returns-to-groups", v is not None and overview_open(), json.dumps(report_after("overview-view", m))[:300])
     # A pie whose window goes away closes.
     v = v or {}
-    pie = pie_on(v, B)
+    pie = pie_on(v, B, exact=False)  # whichever window of its group the pie opens on
     if pie:
         m = mark()
         run_action({"type": "window.close", "window": pie["window"]})
@@ -1638,7 +1641,7 @@ def case_screens():
     check("other-screen-shows-it", any(B in c["windows"] for c in moved) and not any(
         B in c["windows"] for c in views.get(here, {}).get("cells", [])), json.dumps({k: [c["windows"] for c in v["cells"]] for k, v in views.items()}))
     # The pie's Move to… > Other screen (one other screen: the slice moves it).
-    pie = pie_on(views.get(here), A)
+    pie = pie_on(views.get(here), A, exact=False)  # the group's front window
     if pie:
         mm = choose(pie, "move-to", "other-screen")
         a = report_after("action", mm, lambda d: d.get("type") == "window.to-screen")
