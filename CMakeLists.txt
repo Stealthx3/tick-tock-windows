@@ -28,6 +28,12 @@ include(FeatureSummary)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# No implicit conversions between char strings, QString and QUrl, for every
+# target here and in tests: Debian 13's stricter build caught what Arch did
+# not (timepiece#125, pie-engine#100). Directory scope: a superbuild that
+# includes this project keeps its own settings.
+add_compile_definitions(QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII QT_NO_URL_CAST_FROM_STRING)
+
 option(TICKTOCK_BUILD_RENDERER "Build the renderer layer (QML module on Qt Quick)" ON)
 option(TICKTOCK_BUILD_HOST "Build the Plasma host layer where a component has one" ON)
 
