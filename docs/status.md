@@ -1,5 +1,7 @@
 # Status
 
+Per-PR entries are in docs/status/, newest first by file name.
+
 ## Audit fix pass (2026-12-07)
 
 The pre-checklist audit (Planning phase, Audit-2026-12-06, `windows.md`) found 3 major, 18 minor and 5 polish issues; integration routed in more from the live walk and the other threads' audits.
