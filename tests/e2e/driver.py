@@ -1742,6 +1742,14 @@ def case_titlebar():
     def action(m, type_, secs=5):
         return report_after("action", m, lambda d: d.get("type") == type_, secs=secs)
 
+    def undo(act, field, want, secs=3):
+        # The next pie is sent the window's state as KWin reports it: wait,
+        # bounded, until KWin shows the undone state, or that pie opens with
+        # the old one (CI: "Restore" in place of "Maximize").
+        run_action(act)
+        if not wait(lambda: bool(win("undo").get(field)) == want, secs):
+            info("still", field, not want, "after", act["type"])
+
     check("pie-opens", opened("open"), ctx_prop("Hub"))
     info("slices", ctx_prop("SliceIds"))
     # Maximize, then its items Fullscreen and No border (flips: the pie stays).
@@ -1749,19 +1757,19 @@ def case_titlebar():
     a = action(m, "window.maximize")
     check("maximize", a is not None and a["result"] == "ok" and wait(lambda: win("mx")["maximized"], 2), json.dumps(a))
     ctx_dismiss()
-    run_action({"type": "window.maximize", "window": B})  # back to normal
+    undo({"type": "window.maximize", "window": B}, "maximized", False)  # back to normal
     opened("fs")
     m = ctx_choose("Maximize", "Fullscreen")
     a = action(m, "window.fullscreen")
     check("fullscreen", a is not None and wait(lambda: win("fs2")["fullScreen"], 2), json.dumps(a))
     ctx_dismiss()
-    run_action({"type": "window.fullscreen", "window": B, "checked": False})
+    undo({"type": "window.fullscreen", "window": B, "checked": False}, "fullScreen", False)
     opened("nb")
     m = ctx_choose("Maximize", "No border")
     a = action(m, "window.no-border")
     check("no-border", a is not None and wait(lambda: win("nb2").get("noBorder"), 2), json.dumps(a))
     ctx_dismiss()
-    run_action({"type": "window.no-border", "window": B, "checked": False})
+    undo({"type": "window.no-border", "window": B, "checked": False}, "noBorder", False)
     # Keep on top and Keep below.
     opened("ko")
     m = ctx_choose("Keep on top", "Keep on top")
@@ -1773,7 +1781,7 @@ def case_titlebar():
     a = action(m, "window.keep-below")
     check("keep-below", a is not None and wait(lambda: win("kb2")["keepBelow"], 2), json.dumps(a))
     ctx_dismiss()
-    run_action({"type": "window.keep-below", "window": B, "checked": False})
+    undo({"type": "window.keep-below", "window": B, "checked": False}, "keepBelow", False)
     # The tiles: halves and quarters.
     for cat, item, want in (("Tile right", "Tile right", lambda g: g[0] == 640 and g[2] == 640),
                             ("Tile left", "Tile left", lambda g: g[0] == 0 and g[2] == 640),
@@ -1790,7 +1798,7 @@ def case_titlebar():
     m = ctx_choose("Minimize")
     a = action(m, "window.minimize")
     check("minimize", a is not None and wait(lambda: win("mn2")["minimized"], 2), json.dumps(a))
-    run_action({"type": "window.activate", "window": B})
+    undo({"type": "window.activate", "window": B}, "minimized", False)
     # New window and its items Shortcut… and Window rules….
     opened("sc")
     m = ctx_choose("New window", "Shortcut…")
