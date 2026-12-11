@@ -7,6 +7,7 @@
 # through org.ticktock.Windows and KWin's fake-input protocol, and writes
 # "check <name> ok|FAIL ..." and "info ..." lines to $TT_HOME/result, then "done".
 import json
+import math
 import os
 import subprocess
 import sys
@@ -374,17 +375,81 @@ def pie_on(view, window_id, fy=0.5, exact=True):
     return None
 
 
+class Missing(Exception):
+    """A step found nothing to act on: reported as one clear failure."""
+
+
+def need(value, what):
+    if not value:
+        raise Missing(what)
+    return value
+
+
 def slice_of(pie, sid):
-    for sl in pie["slices"]:
+    for sl in (pie or {}).get("slices", []):
         if sl["id"] == sid:
             return sl
     return None
 
 
 def click_slice(pie, sid):
-    sl = slice_of(pie, sid)
+    sl = need(slice_of(need(pie, "no pie to click %s on" % sid), sid), "no slice %s on the pie" % sid)
     m = mark()
     fake("move", sl["point"][0], sl["point"][1], "sleep", 150, "click", "left", "sleep", 400)
+    return m
+
+
+# tick-tock-controls' notch: 72 px past the grab at zoom 1, and 25 px of give
+# (PullSettings). The pull is measured radially from the pie's centre, in any
+# direction, and the ring turns to follow it (pie-engine#104, controls#68).
+NOTCH, GIVE = 72, 25
+SCREEN = (0, 0, 1280, 800)  # run-e2e.sh's one virtual output
+
+
+def pull_slice(pie, sid, screen=SCREEN):
+    """Grabs a pull slice and drags it past its notch, then lets go.
+
+    Pressed on the slice, the pointer goes just past the rim along the slice
+    (the grab), then curves outward to the notch plus half the give, towards
+    the slice's own direction if the screen has room there and otherwise the
+    nearest direction that does (the engine keeps room in at least one).
+    Returns the mark before the press."""
+    sl = need(slice_of(need(pie, "no pie to pull %s on" % sid), sid), "no slice %s on the pie" % sid)
+    cx, cy = pie["center"]
+    # The report's rim point lies 1.6 radii out along the slice.
+    r = math.hypot(sl["rim"][0] - cx, sl["rim"][1] - cy) / 1.6
+    z = pie.get("zoom") or 1
+    a = sl["angle"]
+    grab = r + 6
+    reach = r + (NOTCH + GIVE / 2) * z
+
+    def at(deg, dist):
+        t = math.radians(deg)
+        return [round(cx + dist * math.sin(t)), round(cy - dist * math.cos(t))]
+
+    def on_screen(pt):
+        return screen[0] + 1 <= pt[0] <= screen[0] + screen[2] - 2 and screen[1] + 1 <= pt[1] <= screen[1] + screen[3] - 2
+
+    def path(to):
+        turn = ((to - a + 180) % 360) - 180
+        steps = max(6, int(abs(turn) / 10))
+        return [at(a + turn * i / steps, grab + (reach - grab) * i / steps) for i in range(1, steps + 1)]
+
+    route = None
+    for d in sorted(range(0, 360, 5), key=lambda d: abs(((d - a + 180) % 360) - 180)):
+        if on_screen(at(a, grab)) and all(on_screen(pt) for pt in path(d)):
+            route = path(d)
+            break
+    info("pull", json.dumps({"slice": sid, "center": pie["center"], "radius": round(r), "zoom": z, "angle": a,
+                             "to": route[-1] if route else None}))
+    need(route, "no direction with room for the %s pull's notch (%d px from the centre)" % (sid, reach))
+    m = mark()
+    seq = ["move", sl["point"][0], sl["point"][1], "sleep", 150, "down", "left", "sleep", 100]
+    seq += ["move"] + at(a, grab) + ["sleep", 60]
+    for pt in route:
+        seq += ["move", pt[0], pt[1], "sleep", 40]
+    seq += ["sleep", 200, "up", "left", "sleep", 500]
+    fake(*seq)
     return m
 
 
@@ -571,7 +636,7 @@ def case_pie():
     report_after("action", m, lambda d: d.get("type") == "window.tile")
     time.sleep(0.5)
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0) or view
-    pie = pie_on(view, ids["Alpha one"]) or pie_on(view, ids["Alpha two"])
+    pie = need(pie_on(view, ids["Alpha one"]) or pie_on(view, ids["Alpha two"]), "no pie on Alpha one or two")
     tiled_left = pie["window"]
     m = choose(pie, "tile-left")
     report_after("action", m, lambda d: d.get("type") == "window.tile")
@@ -615,15 +680,12 @@ def case_pie():
     check("new-window-starts-the-app", a is not None and a.get("result") == "ok", json.dumps(a))
     check("new-window-appears", bool(wait(lambda: "Beta new" in windows_by_title("nw"), 8)))
     view = report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0, secs=2) or view
-    pie = pie_on(view, ids["Beta one"], fy=0.25)  # high enough for the Close pull's rim
+    pie = pie_on(view, ids["Beta one"], fy=0.25)
     m = click_slice(pie, "close")
     pie = report_after("window-pie-opened", m, lambda d: d.get("level", 1) >= 2, secs=2) or pie
     sl = slice_of(pie, "close")
     check("close-is-a-pull", sl is not None and sl["control"] == "pull", json.dumps(sl))
-    cx, cy = pie["center"]
-    fake("move", sl["point"][0], sl["point"][1], "sleep", 150, "down", "left", "sleep", 100,
-         "move", (sl["point"][0] + sl["rim"][0]) // 2, (sl["point"][1] + sl["rim"][1]) // 2, "sleep", 100,
-         "move", sl["rim"][0], sl["rim"][1], "sleep", 200, "up", "left", "sleep", 500)
+    pull_slice(pie, "close")
     closed = wait(lambda: "Beta one closed" in open(WIN_LOG).read(), 3)
     check("close-pulled-past-the-rim", bool(closed), "")
     close_overview()
@@ -632,7 +694,7 @@ def case_pie():
     # the window the pie opened on (a group's front window).
 
     opened, view = open_overview("timepiece")
-    pie = pie_on(view, tiled_left, exact=False)  # its group's front window; Beta one is closed by now
+    pie = need(pie_on(view, tiled_left, exact=False), "no pie on the tiled window's group")  # its front window; Beta one is closed by now
     target = pie["window"]
     m = choose(pie, "tile-left", "tile-top-left")
     report_after("action", m, lambda d: d.get("type") == "window.tile")
@@ -660,13 +722,10 @@ def case_pie():
         pie = report_after("window-pie-opened", mm, lambda d: d.get("level", 1) >= 2, secs=2) or pie
         sl = slice_of(pie, "force-close")
         # Force close points back at the parent node (the Close category sits
-        # at 6 o'clock). The pie engine now offsets such a slice so that it
-        # starts at the back direction (tick-tock-pie-engine#34, decision 32);
-        # the pull goes straight along its own centre line.
-        p0, p1 = sl["point"], sl["rim"]
-        fake("move", p0[0], p0[1], "sleep", 150, "down", "left", "sleep", 100,
-             "move", (p0[0] + p1[0]) // 2, (p0[1] + p1[1]) // 2, "sleep", 100,
-             "move", p1[0], p1[1], "sleep", 200, "up", "left", "sleep", 500)
+        # at 6 o'clock), offset to start at the back direction
+        # (tick-tock-pie-engine#34, decision 32). The pull goes wherever there
+        # is room for its notch.
+        pull_slice(pie, "force-close")
         info("force-close level", json.dumps({"center": pie.get("center"), "level": pie.get("level"), "slice": sl}))
         a = report_after("action", mm, lambda d: d.get("type") == "window.force-close", secs=3)
         gone = wait(lambda: victim not in by_id("fc2"), 5)
@@ -1942,8 +2001,12 @@ def main():
     open(RESULT, "w").close()
     try:
         globals()["case_" + case.replace("-", "_")]()
+    except Missing as e:  # a step found nothing to act on: say which
+        check("driver", False, "stopped: %s" % e)
     except Exception as e:  # a crash in the driver is a failure, not a hang
-        check("driver", False, repr(e))
+        import traceback
+        where = [f for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__]
+        check("driver", False, "%r at line %s" % (e, where[-1].lineno if where else "?"))
     info("reports", json.dumps([r for r in reports() if r["event"] != "windows"])[-6000:])
     # Without tick-tock-input's matrix the pie inside KWin takes no keys or
     # clicks, and the cases fail far from the cause: say so.
