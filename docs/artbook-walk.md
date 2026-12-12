@@ -32,6 +32,22 @@ Plates `wov-*` and `tile-desk` (artbook ed. 5.13), against screenshots of the ov
 | Motion: ungrouped deal-out, one row | still differs | Cells lay out in rows. |
 | Overview colours and shapes | decided | "Overview look (maintainer)": theme `overview` section, built in #34 (themes#64). |
 
+## Second close-out (phase 7.5, 2026-12-12, main at b057bdc): the rows the audit touched
+
+No decision since 12-06 answers an open row (Decisions-answered, Decisions-pending, Morning-decisions checked).
+
+| Row | Result | Why / source |
+|---|---|---|
+| `wov-tray`: group badge is the name's initial, not an app icon | fixed (#40) | The badge is the app's icon (`Kirigami.Icon`), a two-pane glyph for tile sets; the initial is only the fallback. |
+| `wov-tray`: aimed group's amber edge and glow; tile set side by side in a dashed frame | matches, fixed further (#40) | The edge and glow follow each window as drawn (W-01, W-03); a tile set is drawn at its real geometry (W-04, W-15). |
+| `wov-tray`: no "Type to filter windows" plate until typing | still differs, open | Unchanged; awaiting the maintainer. |
+| `wov-spread`: "OTHER GROUPS" heading | matches, fixed (#43) | Shown only when other groups exist (audit). |
+| `wov-group`: dragged card has no deeper shadow | still differs | Needs a themes `overview` shadow token first (follow-up). |
+| `wov-group`: new-group slot below the grid; rename by double-click | still differ | Unchanged. |
+| `wov-alttab`: no "Tab order" chips | still differs, open | Unchanged; awaiting the maintainer. |
+| `tile-desk`: name and edge marks | still differ | Need a KWin effect; the amber preview stays the theme's (decided 2026-12-04). |
+| Motion: Alt+Tab opens the overview (240 ms); ungrouped deal-out in one row | still differ | Unchanged. |
+
 ## Motion (timings authored; Standard plays them doubled)
 
 | Motion | Study | Built |

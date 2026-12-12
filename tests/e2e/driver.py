@@ -2003,7 +2003,8 @@ def case_crash():
     if not back:
         return
     log = open(os.path.join(H, "app.log"), errors="replace").read()
-    check("crash-left-no-core", "tick-tock-no-core: pid %d core limit 0, undumpable" % first in log,
+    loaded = "tick-tock-no-core: pid %d core limit 0, undumpable" % first in log
+    check("crash-left-no-core", loaded, "" if loaded else
           "the crashed host did not load windows-no-core" if os.environ.get("TT_NO_CORE") else "TT_NO_CORE not set")
     entries = core_entries(first, t0 - 30)
     if entries is not None:
