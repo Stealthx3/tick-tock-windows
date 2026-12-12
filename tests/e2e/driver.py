@@ -119,7 +119,13 @@ def start_host():
     cmd = [HOST]
     if os.environ.get("TICKTOCK_TEST_GDB") == "1":  # a backtrace in app.log if the host crashes
         cmd = ["gdb", "-batch", "-ex", "run", "-ex", "bt", "--args", HOST]
-    subprocess.Popen(cmd, stdout=APP_LOG, stderr=APP_LOG)
+    env = dict(os.environ)
+    if os.environ.get("TT_CASE") == "crash" and os.environ.get("TT_NO_CORE"):
+        # The crashes are on purpose: no core dump, so no systemd-coredump
+        # entry and no DrKonqi in the real session (tick-tock-table#114). Its
+        # restarts inherit this environment.
+        env.update(LD_PRELOAD=os.environ["TT_NO_CORE"], TICKTOCK_NO_CORE_LOG="1", KDE_DEBUG="1")
+    subprocess.Popen(cmd, stdout=APP_LOG, stderr=APP_LOG, env=env)
     wait(lambda: "true" in dbus("NameHasOwner", "string:org.ticktock.Windows", dest="org.freedesktop.DBus",
                                 path="/", iface="org.freedesktop.DBus"), 15)
 
@@ -1976,19 +1982,42 @@ def crash_host():
 
 def case_crash():
     """Phase 7.2: the host crashes; KCrash restarts it, it owns its name
-    again within 5 s and does a real action; the guard stops it after 3
-    crashes in 60 s (docs/crash-recovery.md)."""
+    again within 5 s and does a real action, tiling and the overview's
+    shortcut still work; the guard stops it after 3 crashes in 60 s
+    (docs/crash-recovery.md). The crashes leave no core dump."""
     ids = setup()
     if not ids:
         return
+    # A tile set before the crash: it lives in KWin, so it must outlast it.
+    run_action({"type": "window.tile", "window": ids["Alpha one"], "side": "left"})
+    time.sleep(0.5)
+    run_action({"type": "window.tile", "window": ids["Beta one"], "side": "right"})
+    time.sleep(0.5)
+    pair = sorted([ids["Alpha one"], ids["Beta one"]])
+    check("tile-set-before", sorted(windows_by_title("before")["Alpha one"]["tileSet"]) == pair, "")
     first = crash_host()
     t0 = time.time()
     back = wait(lambda: host_pid() not in (0, first), 8)
-    check("restarted-within-8s", back, "pid %d, %.1f s" % (host_pid(), time.time() - t0))
+    took = time.time() - t0
+    check("restarted-within-5s", back and took <= 5, "pid %d, %.1f s" % (host_pid(), took))
     if not back:
         return
+    log = open(os.path.join(H, "app.log"), errors="replace").read()
+    check("crash-left-no-core", "tick-tock-no-core: pid %d core limit 0, undumpable" % first in log,
+          "the crashed host did not load windows-no-core" if os.environ.get("TT_NO_CORE") else "TT_NO_CORE not set")
+    entries = core_entries(first, t0 - 30)
+    if entries is not None:
+        check("no-coredump-entry", entries == 0, "%d coredumpctl entries for pid %d" % (entries, first))
     opened, view = open_overview("timepiece")
     check("overview-opens-after-restart", opened is not None and view is not None, "")
+    close_overview()
+    ws = windows_by_title("after-crash")
+    check("tile-set-after-restart", sorted(ws["Alpha one"]["tileSet"]) == pair and ws["Alpha one"]["geometry"][2] == 640,
+          json.dumps({t: [w["geometry"], w["tileSet"]] for t, w in ws.items()}))
+    m = mark()
+    fake("keydown", KEY["meta"], "sleep", 100, "key", KEY["tab"], "sleep", 100, "keyup", KEY["meta"], "sleep", 400)
+    d = report_after("overview-opened", m)
+    check("meta-tab-after-restart", d is not None, json.dumps(d)[:200] if d else "")
     close_overview()
     m = mark()
     run_action({"type": "window.minimize", "window": ids["Beta one"]})
@@ -2002,6 +2031,23 @@ def case_crash():
     time.sleep(8)
     check("fourth-crash-stays-down", host_pid() == 0, "pid %d" % host_pid())
     check("guard-logged", "without auto-restart" in open(os.path.join(H, "app.log")).read(), "")
+
+
+def core_entries(pid, since):
+    """coredumpctl's entries for `pid` since `since`, or None where
+    systemd-coredump is not the core_pattern (nothing to ask)."""
+    try:
+        pattern = open("/proc/sys/kernel/core_pattern").read()
+    except OSError:
+        return None
+    if "systemd-coredump" not in pattern or not os.path.isdir("/run/systemd/system"):
+        return None
+    try:
+        r = subprocess.run(["coredumpctl", "--no-pager", "list", "--no-legend", "--since=@%d" % int(since), str(pid)],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return len([l for l in r.stdout.splitlines() if l.strip()])
 
 
 def main():
