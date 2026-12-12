@@ -54,6 +54,11 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND PYTHON3_EXECUTABLE AND Pl
     target_link_libraries(windows-fake-input PRIVATE Wayland::Client m)
     add_executable(windows-test-window e2e/testwindow.cpp)
     target_link_libraries(windows-test-window PRIVATE Qt6::Gui)
+    # Preloaded into the host the crash case crashes on purpose: no core dump,
+    # so no systemd-coredump entry and no DrKonqi in the real session
+    # (tick-tock-table#114's no-core.c).
+    add_library(windows-no-core MODULE e2e/no-core.c)
+    set_target_properties(windows-no-core PROPERTIES AUTOMOC OFF LINKER_LANGUAGE C PREFIX "")
 
     # Tick-Tock's QML modules for the window pie inside KWin: this build's
     # (org.ticktock.windows) and, standalone, the ones tests/e2e/lab-deps.sh
@@ -106,8 +111,9 @@ if(TICKTOCK_BUILD_HOST AND KWIN_WAYLAND_EXECUTABLE AND PYTHON3_EXECUTABLE AND Pl
                 $<TARGET_FILE:tick-tock-windows> $<TARGET_FILE:windows-fake-input>
                 $<TARGET_FILE:windows-test-window> "${PROJECT_SOURCE_DIR}" "${_qml_path}")
         set_tests_properties(tick-tock-windows.e2e.${_case} PROPERTIES LABELS e2e TIMEOUT 200 SKIP_RETURN_CODE 77)
+        set_property(TEST tick-tock-windows.e2e.${_case} PROPERTY ENVIRONMENT "TT_NO_CORE=$<TARGET_FILE:windows-no-core>")
         if(_matrix)
-            set_property(TEST tick-tock-windows.e2e.${_case} PROPERTY ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${_matrix}")
+            set_property(TEST tick-tock-windows.e2e.${_case} APPEND PROPERTY ENVIRONMENT "TICKTOCK_INPUT_MATRIX=${_matrix}")
         endif()
     endforeach()
 else()
