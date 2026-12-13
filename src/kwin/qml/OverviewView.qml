@@ -414,7 +414,6 @@ FocusScope {
         // KWin draws a scene effect itself, per output, at that output's own
         // scale (no Wayland surface, so no buffer-scale rounding).
         return { screen: screen ? screen.name : "", dpr: Screen.devicePixelRatio,
-                 outputScale: screen && screen.scale !== undefined ? screen.scale : null,
                  screenRect: screen && screen.geometry ? [screen.geometry.x, screen.geometry.y, screen.geometry.width, screen.geometry.height] : [],
                  mode: Shared.groupMode, spread: spreadKey, speed: speed, flipping: Shared.flipping, raised: Shared.flipping ? Shared.flipSelected : "",
                  groups: groups.length, cells: cells, modes: modes,

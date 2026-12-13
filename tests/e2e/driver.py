@@ -957,7 +957,7 @@ def case_scales():
                 views[r["data"]["screen"]] = r["data"]
         return len(views) >= 2
     wait(both, 5)
-    info("views", json.dumps({k: {f: v.get(f) for f in ("dpr", "outputScale", "screenRect")} for k, v in views.items()}))
+    info("views", json.dumps({k: {f: v.get(f) for f in ("dpr", "screenRect")} for k, v in views.items()}))
     sv, pv = views.get(scaled) or {}, views.get(plain) or {}
     check("overview-1.25-view-at-1.25", abs((sv.get("dpr") or 0) - 1.25) < 0.01, json.dumps(sv.get("dpr")))
     check("overview-1.25-view-logical-size", sv.get("screenRect") == [1920, 0, 1536, 864], json.dumps(sv.get("screenRect")))
