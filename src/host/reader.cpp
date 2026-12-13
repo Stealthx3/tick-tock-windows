@@ -8,9 +8,12 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QGuiApplication>
 #include <QJSValue>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QScreen>
+#include <QTimer>
 
 #include <LayerShellQt/Window>
 
@@ -117,11 +120,58 @@ void Reader::show(const QJsonObject &payload)
     m_flip = payload.value(QLatin1String("mode")).toString() == QLatin1String("flip");
     takeKeys(m_view.get(), !m_flip);
     if (!open) {
+        bindToScreen(payload.value(QLatin1String("screen")).toString());
         m_view->show();
+        reportSurface();
         Q_EMIT report(QStringLiteral("overview-opened"),
                       {{QStringLiteral("source"), payload.value(QLatin1String("source"))}, {QStringLiteral("reader"), true}});
     }
     QMetaObject::invokeMethod(m_view->rootObject(), "load", Q_ARG(QVariant, payload.toVariantMap()), Q_ARG(QVariant, !open));
+}
+
+// The list's layer-shell surface goes on the output the KWin side named (its
+// active output), chosen before the surface is made: a surface the
+// compositor places itself learns its output only after it is drawn, and on
+// a fractional output (1.25) it would first get the rounded-up buffer scale
+// (2) and be drawn at 2x and scaled down. Qt then follows the output's
+// wp_fractional_scale_v1 preferred scale with a viewport.
+void Reader::bindToScreen(const QString &name)
+{
+    QScreen *target = nullptr;
+    const auto screens = QGuiApplication::screens();
+    for (QScreen *s : screens) {
+        if (s->name() == name) {
+            target = s;
+            break;
+        }
+    }
+    auto *layer = LayerShellQt::Window::get(m_view.get());
+    if (target) {
+        m_view->setScreen(target);
+        layer->setScreenConfiguration(LayerShellQt::Window::ScreenFromQWindow);
+    } else {
+        layer->setScreenConfiguration(LayerShellQt::Window::ScreenFromCompositor);
+    }
+}
+
+// The output the list is bound to and the scale it is drawn at, in the log
+// and the reports, now and once the compositor's preferred scale arrived.
+void Reader::reportSurface()
+{
+    const auto send = [this](const char *when) {
+        if (!m_view || !m_view->isVisible()) {
+            return;
+        }
+        const QString screen = m_view->screen() ? m_view->screen()->name() : QString();
+        const qreal dpr = m_view->devicePixelRatio();
+        qInfo("tick-tock-windows: the screen-reader list is on %s at devicePixelRatio %g (%s)", qPrintable(screen), dpr, when);
+        Q_EMIT report(QStringLiteral("reader-surface"),
+                      {{QStringLiteral("screen"), screen}, {QStringLiteral("dpr"), dpr}, {QStringLiteral("when"), QLatin1String(when)}});
+    };
+    send("shown");
+    QTimer::singleShot(500, this, [send] {
+        send("settled");
+    });
 }
 
 void Reader::aim(const QString &window)

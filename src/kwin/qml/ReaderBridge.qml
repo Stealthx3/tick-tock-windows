@@ -20,6 +20,10 @@ Item {
         var payload = Shared.readerPayload(menus.item);
         payload.source = source;
         payload.toggle = source === "shortcut";
+        // The output the list goes on, chosen here: the host binds its
+        // layer-shell surface to it before the surface is made, so the
+        // surface is drawn at that output's own (fractional) scale.
+        payload.screen = KWin.Workspace.activeScreen ? KWin.Workspace.activeScreen.name : "";
         // The list holds a Group with… from here; leaving it drops it, as
         // closing the overview does.
         Shared.pendingGroupWith = "";

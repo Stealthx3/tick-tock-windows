@@ -15,6 +15,7 @@
 //
 // Values marked PLACEHOLDER are not given by a design document.
 import QtQuick
+import QtQuick.Window
 import org.kde.kwin as KWin
 import org.kde.kwin.private.effects
 import "actions.js" as Actions
@@ -409,7 +410,12 @@ FocusScope {
         }
         var slot = newSlot.mapToGlobal(0, 0);
         var drag = dragged.visible ? dragged.mapToGlobal(dragged.pad, dragged.pad) : null;
-        return { screen: screen ? screen.name : "", mode: Shared.groupMode, spread: spreadKey, speed: speed, flipping: Shared.flipping, raised: Shared.flipping ? Shared.flipSelected : "",
+        // The output this view is drawn on and the scale it is drawn at:
+        // KWin draws a scene effect itself, per output, at that output's own
+        // scale (no Wayland surface, so no buffer-scale rounding).
+        return { screen: screen ? screen.name : "", dpr: Screen.devicePixelRatio,
+                 screenRect: screen && screen.geometry ? [screen.geometry.x, screen.geometry.y, screen.geometry.width, screen.geometry.height] : [],
+                 mode: Shared.groupMode, spread: spreadKey, speed: speed, flipping: Shared.flipping, raised: Shared.flipping ? Shared.flipSelected : "",
                  groups: groups.length, cells: cells, modes: modes,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
                  renaming: renaming, pendingGroupWith: Shared.pendingGroupWith,
