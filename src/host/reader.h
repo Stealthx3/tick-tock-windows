@@ -50,6 +50,8 @@ private Q_SLOTS:
 private:
     void fetch();
     void setScreenReader(bool on);
+    void bindToScreen(const QString &name);
+    void reportSurface();
 
     std::unique_ptr<QQuickView> m_view;
     bool m_screenReader = false;

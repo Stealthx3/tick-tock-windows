@@ -908,6 +908,95 @@ def case_speeds():
     close_overview()
 
 
+def kscreen_outputs():
+    try:
+        r = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, text=True, timeout=15)
+        return json.loads(r.stdout).get("outputs", [])
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return []
+
+
+def case_scales():
+    """The workstation's layout (2026-12-13): an output at scale 1 at 0,72 and
+    one at scale 1.25 at 1920,0. KWin gives a client on the 1.25 output a
+    whole-number buffer scale of 2, so a surface without
+    wp_fractional_scale_v1 and a viewport is drawn at 2x and scaled down
+    (jagged text, uneven slices). The overview and its window pie are drawn
+    by KWin itself per output, at that output's scale; the screen-reader list
+    is the one client surface, bound to its output before it is made."""
+    outs = sorted(kscreen_outputs(), key=lambda o: o.get("name", ""))
+    names = [o.get("name") for o in outs]
+    info("outputs", json.dumps(names))
+    if not check("two-outputs", len(names) == 2, json.dumps(names)):
+        return
+    plain, scaled = names
+    subprocess.run(["kscreen-doctor", "output.%s.position.0,72" % plain, "output.%s.scale.1.25" % scaled,
+                    "output.%s.position.1920,0" % scaled], stdout=APP_LOG, stderr=APP_LOG, timeout=20)
+    time.sleep(1)
+    got = {o.get("name"): o for o in kscreen_outputs()}
+    info("set", json.dumps({n: [o.get("scale"), o.get("pos")] for n, o in got.items()}))
+    check("scale-is-1.25", abs((got.get(scaled) or {}).get("scale", 0) - 1.25) < 0.01, json.dumps(got.get(scaled, {}).get("scale")))
+    ids = setup()
+    if not ids:
+        return
+    B = ids["Beta one"]
+    m = mark()
+    run_action({"type": "window.to-screen", "window": B, "screen": scaled})
+    report_after("action", m, lambda d: d.get("type") == "window.to-screen")
+    check("beta-on-the-1.25-output", wait(lambda: by_id("sc")[B]["screen"] == scaled, 3), "")
+    run_action({"type": "window.activate", "window": B})
+    time.sleep(0.4)
+
+    # The overview: one view per output, each drawn at its output's scale.
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    views = {}
+    def both():
+        for r in reports()[m:]:
+            if r["event"] == "overview-view" and r["data"].get("screen"):
+                views[r["data"]["screen"]] = r["data"]
+        return len(views) >= 2
+    wait(both, 5)
+    info("views", json.dumps({k: {f: v.get(f) for f in ("dpr", "outputScale", "screenRect")} for k, v in views.items()}))
+    sv, pv = views.get(scaled) or {}, views.get(plain) or {}
+    check("overview-1.25-view-at-1.25", abs((sv.get("dpr") or 0) - 1.25) < 0.01, json.dumps(sv.get("dpr")))
+    check("overview-1.25-view-logical-size", sv.get("screenRect") == [1920, 0, 1536, 864], json.dumps(sv.get("screenRect")))
+    check("overview-plain-view-at-1", abs((pv.get("dpr") or 0) - 1) < 0.01 and pv.get("screenRect") == [0, 72, 1920, 1080],
+          json.dumps([pv.get("dpr"), pv.get("screenRect")]))
+    # The window pie on the 1.25 output, inside that output's view.
+    pie = pie_on(sv, B, exact=False)
+    sr = sv.get("screenRect") or [0, 0, 0, 0]
+    inside = bool(pie) and sr[0] <= pie["center"][0] < sr[0] + sr[2] and sr[1] <= pie["center"][1] < sr[1] + sr[3]
+    check("pie-on-the-1.25-output-at-1.25", inside and abs((pie or {}).get("dpr", 0) - 1.25) < 0.01,
+          json.dumps({k: (pie or {}).get(k) for k in ("center", "dpr")}))
+    fake("key", KEY["esc"], "sleep", 300)
+    close_overview()
+
+    # The screen-reader list: bound to the active output (the 1.25 one)
+    # before its surface is made, and drawn at 1.25, not at 2.
+    for launcher in ("/usr/lib/at-spi-bus-launcher", "/usr/libexec/at-spi-bus-launcher"):
+        if os.path.exists(launcher):
+            subprocess.Popen([launcher, "--launch-immediately"], stdout=APP_LOG, stderr=APP_LOG)
+            break
+    time.sleep(1)
+    have = dbus("GetAll", "string:org.a11y.Status", dest="org.a11y.Bus", path="/org/a11y/bus", iface="org.freedesktop.DBus.Properties")
+    if not have:
+        info("reader list: no accessibility bus here; its check is skipped")
+        return
+    prop = "ScreenReaderEnabled" if "ScreenReaderEnabled" in have else "IsEnabled"
+    dbus("Set", "string:org.a11y.Status", "string:" + prop, "variant:boolean:true",
+         dest="org.a11y.Bus", path="/org/a11y/bus", iface="org.freedesktop.DBus.Properties")
+    if not check("host-sees-the-screen-reader", wait(lambda: "true" in dbus("ScreenReader"), 5), ""):
+        return
+    time.sleep(0.5)
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    surf = report_after("reader-surface", m, lambda d: d.get("when") == "settled", secs=4)
+    check("reader-list-on-the-1.25-output-at-1.25", surf is not None and surf.get("screen") == scaled and abs(surf.get("dpr", 0) - 1.25) < 0.01,
+          json.dumps(surf))
+    fake("key", KEY["esc"], "sleep", 400)
+
+
 def case_appnames():
     """Group labels are the apps' names from their desktop entries, looked up
     by org.ticktock.Windows (KWin scripting has none)."""

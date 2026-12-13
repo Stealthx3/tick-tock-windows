@@ -8,6 +8,7 @@
 // KWin's own window API (actions.js): no D-Bus round trip and no blocking call
 // on KWin's thread. Only New window leaves KWin, as a one-way D-Bus call.
 import QtQuick
+import QtQuick.Window
 import org.kde.kwin as KWin
 import org.ticktock.windows as TTW
 import org.ticktock.contextpies
@@ -75,6 +76,7 @@ Item {
             hub: cp.controller.hubLabel,
             zoomKey: cp.controller.activeZoomKey || "",
             zoom: cp.controller.zoom || 1,
+            dpr: Screen.devicePixelRatio, // drawn in the overview's scene, at its output's scale
             center: l ? [Math.round(origin.x + l.x), Math.round(origin.y + l.y)] : [],
             slices: slices
         };
