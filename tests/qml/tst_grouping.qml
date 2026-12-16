@@ -9,13 +9,30 @@ import "../../src/kwin/qml/grouping.js" as Grouping
 TestCase {
     name: "Grouping"
 
-    function win(id, app, recency, tileSet, custom) {
-        return { id: id, appId: app, appName: app, title: id, recency: recency, tileSet: tileSet || "", customGroup: custom || "" };
+    // `place`: a tile (below), or "" for a floating window.
+    function win(id, app, recency, place, custom, more) {
+        var p = tiles[place] || [300, 300, 200, 200];
+        return Object.assign({ id: id, appId: app, appName: app, title: id, recency: recency, customGroup: custom || "",
+                               stacking: recency, tiled: !!place, minimized: false, screen: "",
+                               x: p[0], y: p[1], width: p[2], height: p[3] }, more || {});
     }
+    // Tiles of a 1000 x 800 screen.
+    readonly property var tiles: ({
+        left: [0, 0, 500, 800], right: [500, 0, 500, 800],
+        topLeft: [0, 0, 500, 400], bottomLeft: [0, 400, 500, 400],
+        wideLeft: [0, 0, 520, 800] // an app a little larger than its tile
+    })
 
-    // a1, a2 of app A; b1 of B; c1, c2 of C tiled together.
+    // a1, a2 of app A; b1 of B; c1, c2 of C tiled side by side.
     function sample() {
-        return [win("a1", "A", 5), win("b1", "B", 9), win("a2", "A", 7), win("c1", "C", 3, "t"), win("c2", "C", 1, "t")];
+        return [win("a1", "A", 5), win("b1", "B", 9), win("a2", "A", 7), win("c1", "C", 3, "left"), win("c2", "C", 1, "right")];
+    }
+    // The layers, top first: their windows, each layer's topmost first.
+    function pile(ws) {
+        return Grouping.layers(ws).map(function (l) { return l.number + ":" + l.windows.map(function (w) { return w.id; }).join(","); });
+    }
+    function notes(ws) {
+        return Grouping.layers(ws).map(Grouping.layerNote);
     }
 
     function keys(groups) {
@@ -25,24 +42,99 @@ TestCase {
     function test_byApp() {
         // Groups most recent first; windows in a group most recent first; the
         // tile set kept together as its own group (plate wov-tray).
-        compare(keys(Grouping.group(sample(), "app")), ["app:B=b1", "app:A=a2,a1", "tile-set:t=c1,c2"]);
+        compare(keys(Grouping.group(sample(), "app")), ["app:B=b1", "app:A=a2,a1", "tile-set:c1+c2=c1,c2"]);
     }
 
+    // The Tile sets tab: the workspace's layers (the maintainer, 2026-12-15;
+    // the letters are the approved mockup's, "Which windows share a layer").
     function test_tileSets() {
-        compare(keys(Grouping.group(sample(), "tile-sets")), ["window:b1=b1", "window:a2=a2", "window:a1=a1", "tile-set:t=c1,c2"]);
+        var g = Grouping.group(sample(), "tile-sets");
+        compare(keys(g), ["window:b1=b1", "window:a2=a2", "window:a1=a1", "tile-set:c1+c2=c1,c2"]);
+        compare(g.map(function (x) { return x.layer; }), [1, 2, 3, 4]);
+        compare(g.map(function (x) { return x.note; }), ["floating", "floating", "floating", "2 windows"]);
+    }
+    function test_layerSideBySide() { // A
+        compare(pile([win("f", "F", 2, "left"), win("k", "K", 1, "right")]), ["1:f,k"]);
+    }
+    function test_layerCovered() { // B
+        var ws = [win("f", "F", 1, "left"), win("k", "K", 2, "right"), win("n", "N", 3, "left")];
+        compare(pile(ws), ["1:n,k", "2:f"]);
+        compare(notes(ws), ["2 windows", "covered"]);
+    }
+    function test_layerTwoLayouts() { // C, then F: the covered left one is raised
+        var ws = [win("f", "F", 1, "left"), win("k", "K", 2, "right"), win("n", "N", 3, "left"), win("o", "O", 4, "right")];
+        compare(pile(ws), ["1:o,n", "2:k,f"]);
+        ws[0].stacking = 5;
+        compare(pile(ws), ["1:f,o", "2:n,k"]);
+    }
+    function test_layerPartlyCovered() { // D: a quarter over a half
+        var ws = [win("f", "F", 1, "left"), win("k", "K", 2, "right"), win("q", "Q", 3, "topLeft")];
+        compare(pile(ws), ["1:q,k", "2:f"]);
+        // A quarter hidden under that half lies below it, not beside the top.
+        ws.push(win("h", "H", 0, "bottomLeft"));
+        compare(pile(ws), ["1:q,k", "2:f", "3:h"]);
+        // Two quarters and a half are one layout.
+        compare(pile([win("q", "Q", 3, "topLeft"), win("h", "H", 2, "bottomLeft"), win("k", "K", 1, "right")]), ["1:q,h,k"]);
+    }
+    function test_layerFloatingSplitsNothing() { // E, and J: two floating ones
+        var ws = [win("f", "F", 1, "left"), win("c", "C", 2), win("k", "K", 3, "right"), win("d", "D", 4)];
+        compare(pile(ws), ["1:d", "2:k,f", "3:c"]);
+        compare(notes(ws), ["floating", "2 windows", "floating"]);
+    }
+    function test_layerMinimized() { // G, H
+        var ws = [win("f", "F", 9, "left", "", { minimized: true }), win("k", "K", 8, "right", "", { minimized: true }), win("c", "C", 1)];
+        compare(pile(ws), ["1:c", "2:f,k"]);
+        compare(notes(ws), ["floating", "minimized"]);
+        ws[1].minimized = false;
+        compare(pile(ws), ["1:k", "2:c", "3:f"]);
+        compare(notes(ws), ["", "floating", "minimized"]);
+    }
+    function test_layerMaximized() { // I
+        var ws = [win("f", "F", 1, "left"), win("k", "K", 2, "right"), win("m", "M", 3, "", "", { maximized: true, x: 0, y: 0, width: 1000, height: 800 })];
+        compare(pile(ws), ["1:m", "2:k,f"]);
+        compare(notes(ws), ["", "2 windows"]);
+    }
+    function test_layerIgnoresTinyOverlap() {
+        compare(pile([win("f", "F", 2, "wideLeft"), win("k", "K", 1, "right")]), ["1:f,k"]);
+    }
+    function test_layersNeverSpanScreens() {
+        var ws = [win("f", "F", 4, "left", "", { screen: "one" }), win("k", "K", 3, "right", "", { screen: "two" }), win("n", "N", 2, "right", "", { screen: "one" })];
+        compare(pile(ws), ["1:f,n", "1:k"]);
+    }
+
+    // The tab's rows: in order, inside the area, not overlapping.
+    function test_rows_data() {
+        return [{ tag: "one", n: 1 }, { tag: "two", n: 2 }, { tag: "five", n: 5 }, { tag: "twelve", n: 12 }, { tag: "thirty", n: 30 }];
+    }
+    function test_rows(data) {
+        var sizes = [];
+        for (var i = 0; i < data.n; ++i) {
+            sizes.push(i % 3 === 1 ? { width: 300, height: 420 } : { width: 1280, height: 800 });
+        }
+        var r = Grouping.rows(sizes, 1200, 660, 32, 56, 44, 130);
+        compare(r.length, data.n);
+        r.forEach(function (a, i) {
+            verify(a.x >= -0.5 && a.y >= -0.5 && a.x + a.width <= 1200.5 && a.y + a.height <= 660.5, i + ": " + JSON.stringify(a));
+            verify(a.width > 0 && a.height > 32, JSON.stringify(a));
+            if (i > 0) {
+                var p = r[i - 1];
+                var sameRow = a.x > p.x;
+                verify(sameRow ? a.x >= p.x + p.width + 55 : a.y >= p.y, i + " after " + JSON.stringify(p) + ": " + JSON.stringify(a));
+            }
+        });
+        compare(Grouping.rows([], 100, 100, 1, 1, 1, 1), []);
     }
 
     function test_tileSetNamedByItsApps() {
         // Named by its apps, most recent first, each once (2026-12-01).
-        var ws = [win("c1", "Files", 3, "t"), win("d1", "Notes", 4, "t"), win("c2", "Files", 1, "t")];
+        var ws = [win("c1", "Files", 3, "topLeft"), win("d1", "Notes", 4, "right"), win("c2", "Files", 1, "bottomLeft")];
         var g = Grouping.group(ws, "app");
         compare(g.length, 1);
         compare(g[0].name, "Notes + Files");
-        compare(g[0].apps, undefined);
     }
 
     function test_loneTiledWindowIsNoSet() {
-        var ws = [win("a1", "A", 2, "t"), win("a2", "A", 1)];
+        var ws = [win("a1", "A", 2, "left"), win("a2", "A", 1)];
         compare(keys(Grouping.group(ws, "app")), ["app:A=a1,a2"]);
     }
 

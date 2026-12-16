@@ -49,6 +49,15 @@ Item {
                 });
                 continue;
             }
+            if (a.type === "probe.custom-tile") {
+                // For tests: puts a window in one of KWin's custom tiles
+                // (the layout Meta+T edits).
+                var cw = TT.Actions.findWindow(KWin.Workspace, a.window);
+                var tiles = KWin.Workspace.tilingForScreen(cw.output).rootTile.tiles;
+                cw.tile = tiles[a.index];
+                reporter.send("custom-tile", { window: a.window, tiles: tiles.length, tiled: !!cw.tile });
+                continue;
+            }
             if (a.type === "probe.theme") {
                 // For tests: the theme's colors here; "source" switches the
                 // "ticktock" source's theme first.

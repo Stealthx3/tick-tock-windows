@@ -7,14 +7,18 @@
 // the overview effect and the Alt+Tab deck.
 //
 // A window is a plain object:
-//   { id, appId, appName, title, recency, tileSet, customGroup }
-// where recency is larger for more recently used windows, tileSet is a key
-// shared by every window of one tile layout ("" when the window is not tiled),
-// and customGroup is the key of its group in Custom mode ("" when none).
+//   { id, appId, appName, title, recency, customGroup,
+//     screen, x, y, width, height, stacking, tiled, minimized }
+// where recency is larger for more recently used windows, stacking is larger
+// for windows nearer the top, tiled is true for a window in a tile (and not
+// maximized), and customGroup is the key of its group in Custom mode ("" when
+// none).
 //
 // The result is a list of groups, most recent first:
 //   { key, kind: "app" | "tile-set" | "custom" | "single", name, windows: [ids] }
-// with each group's windows most recent first (the front window first).
+// with each group's windows most recent first (the front window first). In the
+// Tile sets mode the groups are the workspace's layers, top first (layers()),
+// and also carry `layer` (1 is the top) and `note`.
 .pragma library
 
 var modes = ["app", "tile-sets", "custom", "ungrouped"];
@@ -27,30 +31,209 @@ function byRecency(a, b) {
     return b.recency - a.recency;
 }
 
-// Tile sets with at least two windows; a lone tiled window is not a set.
-function tileSets(windows) {
-    var count = {};
-    for (var i = 0; i < windows.length; ++i) {
-        var k = windows[i].tileSet;
-        if (k) {
-            count[k] = (count[k] || 0) + 1;
+// Tiled windows overlapping by less than this share of the smaller one still
+// lie side by side: some apps are a little larger than their tile.
+// PLACEHOLDER, to be tuned.
+var ignoredOverlap = 0.1;
+
+function covers(a, b) {
+    var w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+    var h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+    return w > 0 && h > 0 && w * h > ignoredOverlap * Math.min(a.width * a.height, b.width * b.height);
+}
+
+// The layers of the workspace, top first (the maintainer, 2026-12-15: "treat
+// tile sets as, effectively, individual layers in the workspace"), screen by
+// screen: a layer never spans screens.
+// - Tiled windows that do not overlap share a layer; one under another tiled
+//   window is at least one layer below it.
+// - Any other window (floating, maximized) is a layer of its own and splits
+//   nothing.
+// - A layer sits where its topmost window sits. Minimized windows come last
+//   and only share a layer with each other.
+// Each layer: { key, number, windows (topmost first), tiled, covered, minimized }.
+function layers(windows) {
+    var byScreen = {};
+    var screens = [];
+    var sorted = windows.slice().sort(function (a, b) { return b.stacking - a.stacking; });
+    sorted.forEach(function (w) {
+        var s = w.screen || "";
+        if (!byScreen[s]) {
+            byScreen[s] = [];
+            screens.push(s);
+        }
+        byScreen[s].push(w);
+    });
+    var out = [];
+    screens.forEach(function (s) {
+        var found = [];
+        [false, true].forEach(function (minimized) {
+            var list = [];
+            var tiled = []; // { window, depth }, from the top
+            var byDepth = {};
+            byScreen[s].forEach(function (w) {
+                if (!!w.minimized !== minimized) {
+                    return;
+                }
+                if (!w.tiled) {
+                    list.push({ windows: [w], tiled: false, covered: false, minimized: minimized });
+                    return;
+                }
+                var depth = 1;
+                tiled.forEach(function (t) {
+                    if (covers(t.window, w)) {
+                        depth = Math.max(depth, t.depth + 1);
+                    }
+                });
+                tiled.push({ window: w, depth: depth });
+                if (!byDepth[depth]) {
+                    byDepth[depth] = { windows: [], tiled: true, covered: depth > 1, minimized: minimized };
+                    list.push(byDepth[depth]);
+                }
+                byDepth[depth].windows.push(w);
+            });
+            // Found from the top, so each list is in the order of its
+            // layers' topmost windows.
+            found = found.concat(list);
+        });
+        found.forEach(function (l, i) {
+            l.number = i + 1;
+            l.key = layerKey(l.windows.map(function (w) { return w.id; }));
+        });
+        out = out.concat(found);
+    });
+    return out;
+}
+
+// A layer is known by exactly its windows.
+function layerKey(ids) {
+    return ids.slice().sort().join("+");
+}
+
+// What a layer's label says beside its name.
+function layerNote(layer) {
+    if (layer.minimized) {
+        return "minimized";
+    }
+    if (layer.covered) {
+        return "covered";
+    }
+    if (layer.windows.length > 1) {
+        return layer.windows.length + " windows";
+    }
+    return layer.windows[0].tiled || layer.windows[0].maximized ? "" : "floating";
+}
+
+// Items of the given natural sizes in rows, in their order (reading order),
+// all at one scale, as large as fits a width x height area: the Tile sets
+// tab, whose numbers read left to right (KWin's ExpoLayout keeps no order).
+// `label` is the fixed height under each item, `gapX` and `gapY` the room
+// between them. Returns a rect per item, `label` included.
+function rows(sizes, width, height, label, gapX, gapY, minWidth) {
+    var best = null;
+    var total = 0;
+    sizes.forEach(function (s) { total += s.width; });
+    for (var n = 1; n <= sizes.length; ++n) {
+        // Fill n rows evenly, in order.
+        var list = [[]];
+        var used = 0;
+        sizes.forEach(function (s, i) {
+            var left = sizes.length - i;
+            var row = list[list.length - 1];
+            if (row.length > 0 && list.length < n && (used + s.width / 2 > total * list.length / n || left <= n - list.length)) {
+                row = [];
+                list.push(row);
+            }
+            row.push(i);
+            used += s.width;
+        });
+        var tall = 0;
+        var scale = 1;
+        list.forEach(function (row) {
+            var w = 0;
+            var h = 0;
+            row.forEach(function (i) {
+                w += sizes[i].width;
+                h = Math.max(h, sizes[i].height);
+            });
+            tall += h;
+            scale = Math.min(scale, (width - (row.length - 1) * gapX) / Math.max(1, w));
+        });
+        scale = Math.min(scale, (height - n * label - (n - 1) * gapY) / Math.max(1, tall));
+        if (!best || scale > best.scale) {
+            best = { scale: scale, rows: list, tall: tall };
         }
     }
-    var sets = {};
-    for (var key in count) {
-        if (count[key] >= 2) {
-            sets[key] = true;
-        }
+    var out = [];
+    if (!best) {
+        return out;
     }
-    return sets;
+    var scale = Math.max(0.01, best.scale);
+    var y = (height - best.tall * scale - best.rows.length * label - (best.rows.length - 1) * gapY) / 2;
+    best.rows.forEach(function (row) {
+        var h = 0;
+        var w = (row.length - 1) * gapX;
+        row.forEach(function (i) {
+            h = Math.max(h, sizes[i].height * scale);
+            w += Math.max(minWidth, sizes[i].width * scale);
+        });
+        // Small windows keep room for their name; a row of many squeezes it.
+        var squeeze = w > width ? (width - (row.length - 1) * gapX) / (w - (row.length - 1) * gapX) : 1;
+        var x = (width - Math.min(w, width)) / 2;
+        row.forEach(function (i) {
+            var iw = Math.max(minWidth, sizes[i].width * scale) * squeeze;
+            var ih = sizes[i].height * scale;
+            out[i] = { x: x, y: y + (h - ih) / 2, width: iw, height: ih + label };
+            x += iw + gapX;
+        });
+        y += h + label + gapY;
+    });
+    return out;
+}
+
+// A tile set is named by its apps (the maintainer, 2026-12-01), most recent
+// first, each once. PLACEHOLDER separator " + ".
+function setName(windows) {
+    var apps = [];
+    windows.slice().sort(byRecency).forEach(function (w) {
+        var n = w.appName || w.appId || w.title;
+        if (n && apps.indexOf(n) < 0) {
+            apps.push(n);
+        }
+    });
+    return apps.join(" + ");
+}
+
+function ids(windows) {
+    return windows.slice().sort(byRecency).map(function (w) { return w.id; });
 }
 
 function group(windows, mode) {
     if (modes.indexOf(mode) < 0) {
         mode = defaultMode;
     }
+    var found = mode === "app" || mode === "tile-sets" ? layers(windows) : [];
+    if (mode === "tile-sets") {
+        return found.map(function (l) {
+            var one = l.windows.length === 1;
+            return {
+                key: one ? "window:" + l.windows[0].id : "tile-set:" + l.key,
+                kind: one ? "single" : "tile-set",
+                name: one ? l.windows[0].title || l.windows[0].appName : setName(l.windows),
+                windows: ids(l.windows),
+                layer: l.number,
+                note: layerNote(l)
+            };
+        });
+    }
+    // By app, only a layer of two or more windows is a group of its own.
+    var setOf = {};
+    found.forEach(function (l) {
+        if (l.windows.length > 1) {
+            l.windows.forEach(function (w) { setOf[w.id] = l; });
+        }
+    });
     var sorted = windows.slice().sort(byRecency);
-    var sets = (mode === "app" || mode === "tile-sets") ? tileSets(sorted) : {};
     var groups = [];
     var index = {};
 
@@ -62,22 +245,10 @@ function group(windows, mode) {
         groups[index[key]].windows.push(w.id);
     }
 
-    // A tile set is named by its apps (the maintainer, 2026-12-01), most
-    // recent first, each once. PLACEHOLDER separator " + ".
-    function addAppName(g, w) {
-        var n = w.appName || w.appId || w.title;
-        g.apps = g.apps || [];
-        if (n && g.apps.indexOf(n) < 0) {
-            g.apps.push(n);
-            g.name = g.apps.join(" + ");
-        }
-    }
-
     for (var i = 0; i < sorted.length; ++i) {
         var w = sorted[i];
-        if (w.tileSet && sets[w.tileSet]) {
-            add("tile-set:" + w.tileSet, "tile-set", "", w);
-            addAppName(groups[index["tile-set:" + w.tileSet]], w);
+        if (setOf[w.id]) {
+            add("tile-set:" + setOf[w.id].key, "tile-set", setName(setOf[w.id].windows), w);
         } else if (mode === "app") {
             add("app:" + (w.appId || w.id), "app", w.appName || w.appId || w.title, w);
         } else if (mode === "custom" && w.customGroup) {
@@ -86,7 +257,6 @@ function group(windows, mode) {
             add("window:" + w.id, "single", w.title || w.appName, w);
         }
     }
-    groups.forEach(function (g) { delete g.apps; });
     return groups;
 }
 
