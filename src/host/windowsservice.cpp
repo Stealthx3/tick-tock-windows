@@ -241,11 +241,12 @@ void WindowsService::SetGroupable(const QString &idsJson)
 QString WindowsService::Speeds() const
 {
     // tick-tock-themes' docs/settings-conventions.md: [Animation] AllEffects,
-    // overridden per effect in [Windows]: off 0, faster 0.5, fast 0.75,
-    // standard 1, slow 1.5, slower 2 times Standard. Standard is the
+    // overridden per effect in [Windows]: off 0, faster 0.5, fast 2/3,
+    // standard 1, slower 2 times Standard, and slow 2 as well (no longer
+    // offered: an old stored one is half speed). Standard is the
     // half-speed look, twice the motion studies' authored timings (the
     // maintainer, 2026-12-01: "keep today's feel").
-    static constexpr double Steps[] = {0, 0.5, 0.75, 1, 1.5, 2};
+    static constexpr double Steps[] = {0, 0.5, 2.0 / 3, 1, 2, 2};
     static constexpr double StandardOnAuthored = 2;
     auto *settings = WindowsSettings::self();
     settings->config()->reparseConfiguration(); // the settings app writes the file
