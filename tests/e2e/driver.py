@@ -244,6 +244,12 @@ def case_check():
     run_action({"type": "window.minimize", "window": ids["Alpha two"]})
     run_action({"type": "window.minimize", "window": ids["Alpha one"]})
     time.sleep(0.4)
+    # One of the pair minimized: they cannot be seen together, so it is out of
+    # the set until it is back (2026-12-15); both minimized are a set again.
+    ws = windows_by_title("one-minimized")
+    check("a-minimized-window-leaves-its-set", ws["Beta one"]["tileSet"] == [ids["Beta one"]], json.dumps(ws["Beta one"]["tileSet"]))
+    run_action({"type": "window.minimize", "window": ids["Beta one"]})
+    time.sleep(0.4)
     ws = windows_by_title("other-desktop")
     check("tile-set-stays-on-its-desktop", sorted(ws["Alpha one"]["tileSet"]) == sorted([ids["Alpha one"], ids["Beta one"]]),
           json.dumps({t: [w["tiled"], w["desktops"], w["tileSet"]] for t, w in ws.items()}))
@@ -995,6 +1001,116 @@ def case_scales():
     check("reader-list-on-the-1.25-output-at-1.25", surf is not None and surf.get("screen") == scaled and abs(surf.get("dpr", 0) - 1.25) < 0.01,
           json.dumps(surf))
     fake("key", KEY["esc"], "sleep", 400)
+
+
+def choose_tab(view, mode):
+    """Clicks one of the overview's tabs; the view once it shows it."""
+    x, y = centre([t for t in view["modes"] if t["mode"] == mode][0]["rect"])
+    m = mark()
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 300)
+    return report_after("overview-view", m, lambda d: d.get("mode") == mode and d.get("screen") == view["screen"])
+
+
+def case_layers():
+    """The Tile sets tab shows the workspace's layers, top first (approved
+    2026-12-15): tiled windows seen together share one, a covered one lies
+    below, floating and maximized windows are their own. With half, quarter
+    and KWin's custom tiles."""
+    start_host()
+    names = ("Docs", "Build", "Notes", "Paper", "Calc", "Photos")
+    for i, t in enumerate(names):
+        start_window(t, ALPHA if i % 2 == 0 else BETA)
+    ids = {t: w["id"] for t, w in windows_by_title("layers").items()}
+    if not check("six-windows", sorted(ids) == sorted(names), json.dumps(sorted(ids))):
+        return
+    title = {v: k for k, v in ids.items()}
+
+    def act(type_, name, **args):
+        m = mark()
+        run_action(dict(type=type_, window=ids[name], **args))
+        report_after("action", m, lambda d: d.get("type") == type_)
+        time.sleep(0.3)
+
+    def pile(tab="tile-sets"):
+        """The tab's cells: (number, titles, note), in the order reported."""
+        opened, view = open_overview("timepiece")
+        if view and view["mode"] != tab:
+            view = choose_tab(view, tab)
+        cells = view["cells"] if view else []
+        return view, [(c["layer"], sorted(title[w] for w in c["windows"]), c["note"]) for c in cells]
+
+    def expect(name, want, tab="tile-sets"):
+        view, got = pile(tab)
+        check(name, got == want, json.dumps(got))
+        return view
+
+    for t, side in (("Docs", "left"), ("Build", "right"), ("Notes", "left"), ("Paper", "right")):
+        act("window.tile", t, side=side)
+    act("window.minimize", "Photos")
+    act("window.activate", "Calc")
+    view = expect("layers-top-first", [(1, ["Calc"], "floating"), (2, ["Notes", "Paper"], "2 windows"),
+                                       (3, ["Build", "Docs"], "covered"), (4, ["Photos"], "minimized")])
+    if not view:
+        return
+    cells = view["cells"]
+    # Cells are centred in their row.
+    order = sorted(cells, key=lambda c: (round((c["rect"][1] + c["rect"][3] / 2) / 50), c["rect"][0]))
+    check("numbers-read-left-to-right", [c["layer"] for c in order] == [1, 2, 3, 4], json.dumps([[c["layer"], c["rect"]] for c in cells]))
+    frames = [c["frame"] for c in cells]
+    check("every-layer-has-a-frame", all(len(f) == 4 and f[2] > 20 for f in frames), json.dumps(frames))
+    apart = all(a is b or a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1] for a in frames for b in frames)
+    check("frames-do-not-overlap", apart, json.dumps(frames))
+    shot("layers")
+
+    # Picking a layer raises that layer only, also over the floating window.
+    c = [c for c in cells if c["layer"] == 3][0]
+    x, y = centre(c["frame"])
+    fake("move", x - 30, y, "sleep", 150, "click", "left", "sleep", 700)
+    ws = windows_by_title("picked")
+    up = sorted((t for t in names), key=lambda t: -ws[t]["stackingOrder"])
+    check("picked-layer-on-top", not overview_open() and sorted(up[:2]) == ["Build", "Docs"] and up[2] == "Calc", json.dumps(up))
+    check("picked-layer-alone", ws["Photos"]["minimized"] and sorted(title[i] for i in ws["Docs"]["tileSet"]) == ["Build", "Docs"], "")
+    expect("others-keep-their-order", [(1, ["Build", "Docs"], "2 windows"), (2, ["Calc"], "floating"), (3, ["Notes", "Paper"], "covered"), (4, ["Photos"], "minimized")])
+    close_overview()
+
+    # A quarter over a half: partly covered is covered (D).
+    act("window.tile", "Calc", side="top-left")
+    expect("quarter-tile", [(1, ["Build", "Calc"], "2 windows"), (2, ["Docs", "Paper"], "covered"), (3, ["Notes"], "covered"), (4, ["Photos"], "minimized")])
+    close_overview()
+    act("window.tile", "Photos", side="bottom-left")
+    expect("two-quarters-and-a-half", [(1, ["Build", "Calc", "Photos"], "3 windows"), (2, ["Docs", "Paper"], "covered"), (3, ["Notes"], "covered")])
+    close_overview()
+    # By app keeps only the layers of two or more as groups (Q17).
+    _, got = pile("app")
+    sets = sorted(g[1] for g in got if len(g[1]) > 1)
+    check("by-app-shows-sets-of-two-or-more", ["Build", "Calc", "Photos"] in sets and ["Docs", "Paper"] in sets and all(g[0] == 0 for g in got), json.dumps(got))
+    close_overview()
+
+    # Maximized: its own layer, splitting nothing (I), whether it was tiled
+    # before or not.
+    act("window.maximize", "Docs")
+    act("window.activate", "Docs")
+    expect("maximized", [(1, ["Docs"], ""), (2, ["Build", "Calc", "Photos"], "3 windows"), (3, ["Notes", "Paper"], "covered")])
+    close_overview()
+    act("window.maximize", "Docs")
+
+    # KWin's custom tiles (Meta+T): side by side, then one over the other.
+    for t in ("Calc", "Photos", "Build", "Docs"):
+        act("window.minimize", t)
+    for t, i in (("Notes", 0), ("Paper", 1)):
+        m = mark()
+        run_action({"type": "probe.custom-tile", "window": ids[t], "index": i})
+        info("custom tile", json.dumps(report_after("custom-tile", m)))
+        time.sleep(0.4)
+    _, got = pile()
+    info("custom", json.dumps(got), json.dumps({t: w["geometry"] for t, w in windows_by_title("custom").items()}))
+    check("custom-tiles-share-a-layer", got[:1] == [(1, ["Notes", "Paper"], "2 windows")], json.dumps(got))
+    close_overview()
+    run_action({"type": "probe.custom-tile", "window": ids["Paper"], "index": 0})
+    time.sleep(0.4)
+    _, got = pile()
+    check("custom-tile-covered", sorted(g[1] for g in got[:2]) == [["Notes"], ["Paper"]] and sorted(g[2] for g in got[:2]) == ["", "covered"], json.dumps(got))
+    close_overview()
 
 
 def case_appnames():

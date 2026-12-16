@@ -7,6 +7,7 @@
 // scripting Workspace passed in. Plain JavaScript: nothing compiled is loaded
 // into KWin.
 .pragma library
+.import "grouping.js" as Grouping
 
 // Edge vocabulary: a slice tiles the way the matching screen edge does
 // (case study p. 56). KWin's edge tiling: left and right edges take halves,
@@ -61,23 +62,42 @@ function activate(workspace, window) {
     workspace.activeWindow = window;
 }
 
-// Every window that shares `window`'s tile layout and a desktop with it: the
-// same root tile (quick tiles and custom tiles each have their own root, one
-// per screen, shared by every desktop), on a desktop `window` is on. Empty for
-// a window that is not tiled.
+// In a tile, and drawn there: a maximized or full-screen window is not.
+function isTiled(window) {
+    return !!window.tile && !isMaximized(window) && !window.fullScreen;
+}
+
+// What grouping.js needs to sort a window into the workspace's layers.
+function layerInfo(window) {
+    return {
+        id: idOf(window),
+        screen: window.output ? window.output.name : "",
+        x: window.x,
+        y: window.y,
+        width: window.width,
+        height: window.height,
+        stacking: window.stackingOrder,
+        tiled: isTiled(window),
+        maximized: isMaximized(window),
+        minimized: window.minimized
+    };
+}
+
+// The windows of `window`'s layer (grouping.js, layers()): the windows tiled
+// beside it on its screen, on a desktop it is on, that it can be seen together
+// with. Empty for a window that is not tiled.
 function tileSetOf(workspace, window) {
-    var root = rootTileOf(window);
-    if (!root) {
+    if (!window || !isTiled(window)) {
         return [];
     }
-    var out = [];
-    var list = allWindows(workspace);
-    for (var i = 0; i < list.length; ++i) {
-        if (rootTileOf(list[i]) === root && sharesDesktop(list[i], window)) {
-            out.push(list[i]);
-        }
-    }
-    return out;
+    var near = allWindows(workspace).filter(function (w) {
+        return w === window || (w.normalWindow && !w.deleted && w.output === window.output && sharesDesktop(w, window));
+    });
+    var layer = Grouping.layers(near.map(layerInfo)).filter(function (l) {
+        return l.windows.some(function (w) { return w.id === idOf(window); });
+    })[0];
+    var members = layer ? layer.windows.map(function (w) { return w.id; }) : [];
+    return near.filter(function (w) { return members.indexOf(idOf(w)) >= 0; });
 }
 
 function sharesDesktop(a, b) {
@@ -92,17 +112,9 @@ function sharesDesktop(a, b) {
     return false;
 }
 
-function rootTileOf(window) {
-    var t = window ? window.tile : null;
-    while (t && t.parent) {
-        t = t.parent;
-    }
-    return t || null;
-}
-
 // Brings a tile set back as one unit (case study p. 54, "Tile sets"): every
-// window in it is restored and raised, keeping their order, and `front` ends
-// up active on top.
+// window in it, and no other, is restored and raised, keeping their order, and
+// `front` ends up active on top.
 function restoreTileSet(workspace, front) {
     var set = tileSetOf(workspace, front);
     set.sort(function (a, b) { return a.stackingOrder - b.stackingOrder; });

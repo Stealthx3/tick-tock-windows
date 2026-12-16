@@ -2,6 +2,20 @@
 
 The maintainer's decisions for tick-tock-windows, as relayed by the integration session (tick-tock-shell). The full lists are in the shell's planning notes ("Decisions-answered-2026-12-01"); `docs/status.md` says where each one is built.
 
+## 2026-12-15: the window overview, five changes (approved design)
+
+The maintainer asked for five changes on 2026-12-13 and approved the design on 2026-12-15 ("Approve, build it"). The full record, with pictures, is in the planning folder (`Window-overview-design/design.md` and `mockups.html`). In short:
+
+| Point | Decision |
+|---|---|
+| Screens | A window can be dragged to any screen, one window at a time. A tile set never spans screens; a custom group can, with a count such as "1 of 3". |
+| Grouping | A group can be started from any tab; making one switches to Custom, where ungrouped windows keep the stacks of the tab you came from. Dropping on a stack groups the whole stack and the dropped window. |
+| Names | Every group's name can be changed with one click on it: custom groups, app stacks and tile sets. |
+| Pulling out | A window can be pulled out of any group. Out of a tile set it stays tiled and is marked "set apart"; only a move to another screen untiles it. A custom group ends at one window only if it was never named. |
+| Tile sets | "Treat tile sets as, effectively, individual layers in the workspace": tiled windows seen together share a layer; one really overlapped by another tiled window lies below; a floating or maximized window is its own layer and splits nothing; a minimized window leaves its set until it is back. A dialog belongs to its window's layer, picking a layer raises only that layer, and By app shows only sets of two or more. |
+
+This replaces "Custom mode's placeholders stay" (31) and the Group with… rule that Custom lasts for one opening (LW-62) once a group is made. It settles audit W-05 and W-16.
+
 ## 2026-12-03: screen readers and the overview (interim mode)
 
 A screen reader cannot reach anything inside KWin's overview effect (its tree for KWin is empty). The maintainer chose to build an interim screen-reader mode here, and not to file the gap upstream: while a screen reader runs, the overview steps aside and a window list from a Tick-Tock process opens over the desktop, speaks groups and windows as the aim moves, and covers Alt+Tab too. With no screen reader, nothing changes.

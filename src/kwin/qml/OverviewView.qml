@@ -19,6 +19,7 @@ import QtQuick.Window
 import org.kde.kwin as KWin
 import org.kde.kwin.private.effects
 import "actions.js" as Actions
+import "grouping.js" as Grouping
 
 FocusScope {
     id: view
@@ -31,6 +32,10 @@ FocusScope {
 
     property var windows: []
     property var groups: []
+    // The same, for the layout that shows them: the Tile sets tab shows the
+    // workspace's layers in their order, the other tabs use KWin's layout.
+    property var expoGroups: []
+    property var layerGroups: []
     property string spreadKey: ""
     // The aimed cell (keyboard): its objectName, "group:<key>" or, in a
     // spread, "window:<id>". Empty: none yet (the first one in reading order).
@@ -54,15 +59,22 @@ FocusScope {
     property real openFade: 0
     NumberAnimation on openFade { from: 0; to: 1; duration: view.nameFadeMs * view.speed }
 
-    function stacksNow() {
+    // The groups' stacks (GroupCell), in KWin's layout or in the Tile sets
+    // tab's rows; a spread group's windows.
+    function cellsIn(layout) {
         var out = [];
-        [groupLayout, spreadLayout].forEach(function (l) {
-            for (var i = 0; i < l.children.length; ++i) {
-                if (l.children[i].contentItem) {
-                    out.push(l.children[i].contentItem);
-                }
+        for (var i = 0; i < layout.children.length; ++i) {
+            if (layout.children[i].contentItem) {
+                out.push(layout.children[i].contentItem);
             }
-        });
+        }
+        return out;
+    }
+    function groupCells() {
+        return cellsIn(groupLayout).concat(cellsIn(layerLayout));
+    }
+    function stacksNow() {
+        var out = groupCells().concat(cellsIn(spreadLayout));
         for (var j = 0; j < shrunkRepeater.count; ++j) {
             out.push(shrunkRepeater.itemAt(j));
         }
@@ -118,10 +130,10 @@ FocusScope {
         if (newSlot.visible && newSlot.contains(newSlot.mapFromItem(view, pos.x, pos.y))) {
             return "new";
         }
-        var kids = groupLayout.children;
-        for (var i = 0; i < kids.length; ++i) {
-            var c = kids[i].contentItem;
-            if (c && c.objectName.indexOf("group:") === 0 && c.contains(c.mapFromItem(view, pos.x, pos.y))) {
+        var cells = groupCells();
+        for (var i = 0; i < cells.length; ++i) {
+            var c = cells[i];
+            if (c.contains(c.mapFromItem(view, pos.x, pos.y))) {
                 return c.objectName.substring(6);
             }
         }
@@ -177,12 +189,11 @@ FocusScope {
     // left to right): the groups, or a spread group's windows. Groups a
     // filter dims are skipped.
     function aimables() {
-        var layout = spreadKey !== "" ? spreadLayout : groupLayout;
         var out = [];
-        var kids = layout.children;
-        for (var i = 0; i < kids.length; ++i) {
-            var c = kids[i].contentItem;
-            if (!c || c.objectName === "" || c.dimmed || c.windows.length === 0) {
+        var cells = spreadKey !== "" ? cellsIn(spreadLayout) : groupCells();
+        for (var i = 0; i < cells.length; ++i) {
+            var c = cells[i];
+            if (c.objectName === "" || c.dimmed || c.windows.length === 0) {
                 continue;
             }
             var p = c.mapToItem(view, 0, 0);
@@ -316,6 +327,9 @@ FocusScope {
         windows = Shared.shownWindows(screen, KWin.Workspace.currentDesktop);
         // While Alt+Tab flips, groups and cards follow KWin's Alt+Tab order.
         groups = Shared.groups(windows, Shared.groupMode, Shared.flipping ? Shared.flipRank : undefined);
+        var layered = Shared.groupMode === "tile-sets";
+        expoGroups = layered ? [] : groups;
+        layerGroups = layered ? groups : [];
         if (spreadKey !== "" && !spreadGroup) {
             spreadKey = "";
         }
@@ -333,6 +347,24 @@ FocusScope {
 
     function groupWindows(group) {
         return group ? group.windows.map(windowById).filter(function (w) { return w !== null; }) : [];
+    }
+
+    // The room a group takes on its screen: a tile set that of its windows
+    // together, as they are tiled; any other group that of its front window.
+    function naturalRect(group) {
+        var members = groupWindows(group);
+        if (members.length === 0) {
+            return Qt.rect(0, 0, 100, 100);
+        }
+        var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        members.slice(0, group.kind === "tile-set" ? members.length : 1).forEach(function (w) {
+            x0 = Math.min(x0, w.x);
+            y0 = Math.min(y0, w.y);
+            x1 = Math.max(x1, w.x + w.width);
+            y1 = Math.max(y1, w.y + w.height);
+        });
+        var g = members[0].output.geometry;
+        return Qt.rect(x0 - g.x, y0 - g.y, x1 - x0, y1 - y0);
     }
 
     function matches(group) {
@@ -384,24 +416,17 @@ FocusScope {
     // Where every group (or spread window) sits on screen, for the reports.
     function snapshot() {
         var cells = [];
-        var layouts = [groupLayout, spreadLayout];
-        for (var l = 0; l < layouts.length; ++l) {
-            if (!layouts[l].visible) {
-                continue;
+        (spreadKey !== "" ? cellsIn(spreadLayout) : groupCells()).forEach(function (c) {
+            if (c.objectName === "") {
+                return;
             }
-            var kids = layouts[l].children;
-            for (var i = 0; i < kids.length; ++i) {
-                var c = kids[i].contentItem;
-                if (!c || c.objectName === "") {
-                    continue;
-                }
-                var p = c.mapToGlobal(0, 0);
-                var ch = c.chrome();
-                cells.push({ key: c.objectName, name: c.name, windows: c.windows.map(Actions.idOf),
-                             rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)],
-                             cards: ch.cards, setFrame: ch.setFrame, setAimed: ch.setAimed });
-            }
-        }
+            var p = c.mapToGlobal(0, 0);
+            var ch = c.chrome();
+            cells.push({ key: c.objectName, name: c.name, windows: c.windows.map(Actions.idOf),
+                         rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)],
+                         cards: ch.cards, setFrame: ch.setFrame, setAimed: ch.setAimed,
+                         layer: c.layerNumber, note: c.note, frame: ch.frame });
+        });
         var modes = [];
         for (var m = 0; m < modeRepeater.count; ++m) {
             var it = modeRepeater.itemAt(m);
@@ -497,10 +522,10 @@ FocusScope {
         // A click that reached the TabBox package's window instead.
         function onFlipClick(position, button) {
             var p = view.mapFromGlobal(position.x, position.y);
-            var kids = groupLayout.children;
-            for (var i = 0; i < kids.length; ++i) {
-                var st = kids[i].contentItem;
-                if (!st || !st.windows || st.windows.length === 0) {
+            var cells = view.groupCells();
+            for (var i = 0; i < cells.length; ++i) {
+                var st = cells[i];
+                if (!st.windows || st.windows.length === 0) {
                     continue;
                 }
                 var q = st.mapFromItem(view, p.x, p.y);
@@ -538,14 +563,9 @@ FocusScope {
     }
     // The stack (a GroupStack) holding a window, or null.
     function stackOf(id) {
-        var kids = groupLayout.children;
-        for (var i = 0; i < kids.length; ++i) {
-            var st = kids[i].contentItem;
-            if (st && st.windows && st.windows.map(Actions.idOf).indexOf(id) >= 0) {
-                return st;
-            }
-        }
-        return null;
+        return groupCells().filter(function (st) {
+            return st.windows && st.windows.map(Actions.idOf).indexOf(id) >= 0;
+        })[0] || null;
     }
 
     // Enter picks on its release, and only after a press made here (the input
@@ -716,86 +736,65 @@ FocusScope {
         visible: view.spreadKey === ""
 
         Instantiator {
-            model: view.spreadKey === "" ? view.groups : []
+            model: view.spreadKey === "" ? view.expoGroups : []
             delegate: ExpoCell {
                 id: cell
                 required property var modelData
                 required property int index
-                readonly property var members: view.groupWindows(modelData)
-                readonly property var front: members.length > 0 ? members[0] : null
-                // A tile set takes the room of its windows together, as they
-                // are tiled; any other group the room of its front window.
-                readonly property rect natural: {
-                    var ws = modelData.kind === "tile-set" ? members.slice(0, 4) : members.slice(0, 1);
-                    if (ws.length === 0) {
-                        return Qt.rect(0, 0, 100, 100);
-                    }
-                    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-                    ws.forEach(function (w) {
-                        x0 = Math.min(x0, w.x);
-                        y0 = Math.min(y0, w.y);
-                        x1 = Math.max(x1, w.x + w.width);
-                        y1 = Math.max(y1, w.y + w.height);
-                    });
-                    return Qt.rect(x0 - front.output.geometry.x, y0 - front.output.geometry.y, x1 - x0, y1 - y0);
-                }
+                readonly property rect natural: view.naturalRect(modelData)
                 layout: groupLayout
                 persistentKey: modelData.key
                 naturalX: natural.x
                 naturalY: natural.y
                 naturalWidth: natural.width
                 naturalHeight: natural.height * 1.15
-                contentItem: GroupStack {
+                contentItem: GroupCell {
                     parent: cell
-                    windows: cell.members
-                    name: cell.modelData.name
-                    kind: cell.modelData.kind
-                    aimed: !Shared.flipping && view.aimedKey === objectName
-                    raisedId: Shared.flipping ? Shared.flipSelected : ""
-                    // The card flip runs at its own speed setting (CardFlipSpeed).
-                    flipSpeed: Shared.speeds.cardFlip
-                    dimmed: !view.matches(cell.modelData)
-                    speed: view.speed
+                    overview: view
+                    group: cell.modelData
                     origin: Qt.point(groupLayout.x + cell.x, groupLayout.y + cell.y)
-                    nameFadeMs: view.nameFadeMs
-                    nameOpacity: view.openFade
-                    Component.onCompleted: moveFrom(view.fromRectOf(cell.members), view.moveMs)
-                    objectName: "group:" + cell.modelData.key
-                    dropTarget: view.dropKey === cell.modelData.key
-                    // PLACEHOLDER wording: the plate shows a name for the drop.
-                    dropText: cell.modelData.kind === "custom" ? "Add to " + cell.modelData.name : "New group with " + cell.modelData.name
-                    onClicked: (window, button) => {
-                        if (Shared.flipping) {
-                            // While Alt+Tab is up the flip ends on the window.
-                            view.flipClicked(windows.map(Actions.idOf), button);
-                        } else if (button === Qt.RightButton) {
-                            view.openWindowPie(window, mapToItem(view, width / 2, height / 2));
-                        } else {
-                            view.pickGroup(cell.modelData);
-                        }
-                    }
-                    onPressAndHold: window => view.openWindowPie(window, mapToItem(view, width / 2, height / 2))
-                    onLabelDoubleClicked: if (cell.modelData.kind === "custom") view.renaming = cell.modelData.name
-                    HoverHandler {
-                        onPointChanged: if (hovered) view.hoverAim(parent.objectName, point.scenePosition)
-                    }
-
-                    DragHandler {
-                        target: null
-                        enabled: view.customMode
-                        onActiveChanged: {
-                            if (active) {
-                                view.beginDrag(cell.front, cell.modelData.key, view.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y));
-                            } else {
-                                view.endDrag();
-                            }
-                        }
-                        onCentroidChanged: if (active) view.moveDrag(view.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y))
-                    }
                 }
             }
             onObjectAdded: (index, object) => object.parent = groupLayout
             onObjectRemoved: (index, object) => object.parent = null
+        }
+    }
+
+    // The Tile sets tab: the workspace's layers, the top one first, reading
+    // left to right (the maintainer, 2026-12-15).
+    Item {
+        id: layerLayout
+        anchors.fill: groupLayout
+        visible: groupLayout.visible
+        // Alt+Tab raises a card out of its layer by up to 15 % of the
+        // layer's height (GroupStack): room for it above each layer.
+        readonly property real lift: Shared.flipping ? 0.2 : 0
+        readonly property var places: Grouping.rows(view.layerGroups.map(function (g) {
+            var r = view.naturalRect(g);
+            return { width: r.width, height: r.height * (1 + layerLayout.lift) };
+        }), width, height, nameRoom, 56, 44, 130)
+        readonly property real nameRoom: 32
+        Repeater {
+            model: view.spreadKey === "" ? view.layerGroups : []
+            delegate: Item {
+                id: place
+                required property var modelData
+                required property int index
+                readonly property var at: layerLayout.places[index] || { x: 0, y: 0, width: 1, height: 1 }
+                readonly property Item contentItem: layerCell
+                x: at.x
+                readonly property real room: (at.height - layerLayout.nameRoom) * layerLayout.lift / (1 + layerLayout.lift)
+                y: at.y + room
+                width: at.width
+                height: at.height - room
+                GroupCell {
+                    id: layerCell
+                    anchors.fill: parent
+                    overview: view
+                    group: place.modelData
+                    origin: Qt.point(layerLayout.x + place.x, layerLayout.y + place.y)
+                }
+            }
         }
     }
 
@@ -864,6 +863,7 @@ FocusScope {
                 : Shared.flipping ? "Release Alt to switch to the raised window"
                 : view.spreadKey !== "" ? "Click a window to switch \u00B7 right-click or press and hold for its pie"
                 : view.customMode ? "Drop a window on a group to join it \u00B7 on another window to start a group \u00B7 double-click a group name to rename it"
+                : Shared.groupMode === "tile-sets" ? "Click a layer to bring it to the top \u00B7 Esc closes"
                 : "Click a group to spread it \u00B7 drag a window onto another to group \u00B7 Esc closes"
         }
     }

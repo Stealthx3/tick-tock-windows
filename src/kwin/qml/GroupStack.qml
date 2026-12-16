@@ -24,6 +24,10 @@ Item {
     // A tile set shows its windows side by side, as they are tiled (plate
     // wov-tray), not as a stack.
     readonly property bool tiled: kind === "tile-set" && windows.length > 1
+    // In the Tile sets tab: the layer's number (1 is the top one; 0 elsewhere)
+    // and what its label says beside the name.
+    property int layerNumber: 0
+    property string note: ""
     // KWin windows, front (most recent) first.
     property var windows: []
     property string name: ""
@@ -45,7 +49,8 @@ Item {
     property bool dropTarget: false
     property string dropText: ""
 
-    readonly property int shown: Math.min(windows.length, 4)
+    // A stack shows its first four windows; a tile set all it has.
+    readonly property int shown: tiled ? windows.length : Math.min(windows.length, 4)
     // PLACEHOLDER sizes.
     readonly property real peek: Math.max(10, Math.round(height * 0.06))
     readonly property real labelHeight: Math.ceil(nameText.implicitHeight) + 12
@@ -85,6 +90,9 @@ Item {
     }
     readonly property rect setFrame: tiled ? fit(setBox, width, Math.max(1, height - labelHeight)) : Qt.rect(0, 0, 0, 0)
     readonly property real setScale: tiled ? setFrame.width / setBox.width : 1
+    // What a frame is drawn around: a tile set or, as a layer, one window.
+    readonly property bool framed: tiled || (layerNumber > 0 && windows.length > 0)
+    readonly property rect frameBox: tiled ? setFrame : framed ? fit(windows[0], width, Math.max(1, height - labelHeight)) : Qt.rect(0, 0, 0, 0)
 
     // Motion (motion studies; the maintainer's decision, 2026-12-01): a stack
     // moves from where its windows were (`fromRect`, in the overview's
@@ -149,7 +157,8 @@ Item {
                 cards.push(c.rects());
             }
         }
-        return { cards: cards, setFrame: tiled ? globalRect(setFrameItem) : [], setAimed: setEdge.visible };
+        return { cards: cards, setFrame: tiled ? globalRect(setFrameItem) : [], setAimed: setEdge.visible,
+                 frame: layerNumber > 0 ? globalRect(dashes) : [] };
     }
     function globalRect(item) {
         var p = item.mapToGlobal(0, 0);
@@ -166,7 +175,8 @@ Item {
         y: -pad
         width: stack.width + 2 * pad
         height: stack.height + 2 * pad
-        opacity: stack.dimmed ? 0.25 : 1
+        // A minimized layer waits, paler (the approved mockup).
+        opacity: stack.dimmed ? 0.25 : stack.note === "minimized" ? 0.62 : 1
         Behavior on opacity { NumberAnimation { duration: 140 * stack.speed } } // motion studies: 140 ms (guess)
         layer.enabled: opacity < 1
 
@@ -303,7 +313,7 @@ Item {
                                 border.width: 2
                                 border.color: stack.amber
                                 // A tile set is aimed as one (its frame).
-                                visible: card.raised || (card.front && stack.aimed && !stack.tiled)
+                                visible: card.raised || (card.front && stack.aimed && !stack.framed)
                             }
                             // The raised card's title bar turns amber (rule 5.17).
                             Rectangle {
@@ -356,19 +366,20 @@ Item {
             // The tile set's frame (plate wov-tray): dashed amber; aimed, a
             // solid amber edge in the glow around the whole set.
             DashedBox {
-                x: stack.setFrame.x - 8
-                y: stack.setFrame.y - 8
-                width: stack.setFrame.width + 16
-                height: stack.setFrame.height + 16
+                id: dashes
+                x: stack.frameBox.x - 8
+                y: stack.frameBox.y - 8
+                width: stack.frameBox.width + 16
+                height: stack.frameBox.height + 16
                 stroke: Look.alpha(stack.amber, 0.55)
                 lineWidth: 1
-                visible: stack.tiled && !stack.dropTarget && !setEdge.visible
+                visible: stack.framed && !stack.dropTarget && !setEdge.visible
             }
             Rectangle {
-                x: stack.setFrame.x - 9
-                y: stack.setFrame.y - 9
-                width: stack.setFrame.width + 18
-                height: stack.setFrame.height + 18
+                x: stack.frameBox.x - 9
+                y: stack.frameBox.y - 9
+                width: stack.frameBox.width + 18
+                height: stack.frameBox.height + 18
                 color: "transparent"
                 radius: Look.glowRadius
                 antialiasing: true
@@ -378,17 +389,38 @@ Item {
             }
             Rectangle {
                 id: setEdge
-                x: stack.setFrame.x - 6
-                y: stack.setFrame.y - 6
-                width: stack.setFrame.width + 12
-                height: stack.setFrame.height + 12
+                x: stack.frameBox.x - 6
+                y: stack.frameBox.y - 6
+                width: stack.frameBox.width + 12
+                height: stack.frameBox.height + 12
                 z: 150
                 color: "transparent"
                 radius: Look.cardRadius
                 antialiasing: true
                 border.width: 2
                 border.color: stack.amber
-                visible: stack.tiled && stack.aimed && !stack.dropTarget
+                visible: stack.framed && stack.aimed && !stack.dropTarget
+            }
+            // The layer's number, from the top, on its frame's corner.
+            Rectangle {
+                visible: stack.layerNumber > 0
+                x: stack.frameBox.x - 8 - width / 2
+                y: stack.frameBox.y - 8 - height / 2
+                z: 160
+                width: 22
+                height: 22
+                radius: 11
+                antialiasing: true
+                color: Look.dim
+                border.width: 1.5
+                border.color: stack.amber
+                Text {
+                    anchors.centerIn: parent
+                    font.pixelSize: 12
+                    font.bold: true
+                    color: stack.amber
+                    text: stack.layerNumber
+                }
             }
             // The drop target's frame: dashed amber (plate wov-group), the
             // drop named on an amber pill.
@@ -427,7 +459,8 @@ Item {
                     id: labelRow
                     opacity: stack.nameOpacity
                     spacing: label.compact ? 6 : 10
-                    x: stack.plain ? Math.max(0, (parent.width - width) / 2) : 0
+                    // A layer's name starts at its frame.
+                    x: stack.plain ? Math.max(0, (parent.width - width) / 2) : stack.layerNumber > 0 ? Math.max(0, Math.min(stack.frameBox.x, parent.width - width)) : 0
                     // The group's badge (plate wov-tray), in the theme's badge
                     // colors: the app's own icon (rule 1.13), or the name's
                     // first letter when it has none.
@@ -489,7 +522,7 @@ Item {
                     }
                     Rectangle {
                         id: chip
-                        visible: stack.windows.length > 1
+                        visible: stack.layerNumber > 0 ? stack.note !== "" : stack.windows.length > 1
                         anchors.verticalCenter: nameText.verticalCenter
                         width: count.implicitWidth + (label.compact ? 12 : 18)
                         height: count.implicitHeight + 4
@@ -502,7 +535,7 @@ Item {
                             font.pixelSize: 12
                             font.bold: true
                             color: Look.label
-                            text: label.compact ? String(stack.windows.length)
+                            text: stack.layerNumber > 0 ? stack.note : label.compact ? String(stack.windows.length)
                                 : (stack.tiled ? "tile set \u00B7 " : "") + stack.windows.length + " windows"
                         }
                     }

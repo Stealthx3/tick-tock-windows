@@ -233,18 +233,15 @@ QtObject {
     signal flipChoose(string id)                 // the overview ends the flip on it
 
     function describe(w, rank) {
-        var root = Actions.rootTileOf(w);
-        return {
-            id: Actions.idOf(w),
+        return Object.assign(Actions.layerInfo(w), {
             appId: appId(w),
             appName: appName(w),
             title: w.caption,
             // KWin's stacking order: the most recently raised window is on
             // top. The deck takes the true focus order from KWin's TabBox.
             recency: rank && rank[Actions.idOf(w)] !== undefined ? rank[Actions.idOf(w)] : w.stackingOrder,
-            tileSet: root ? String(root) : "",
             customGroup: customGroups[Actions.idOf(w)] || ""
-        };
+        });
     }
 
     // `rank` (optional): window id -> recency, when the caller knows the true
