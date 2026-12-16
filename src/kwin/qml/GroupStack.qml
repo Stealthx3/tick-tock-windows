@@ -142,6 +142,19 @@ Item {
         }
     ]
 
+    // Any card can be grabbed, also one at the back by its title bar (the
+    // approved design of 2026-12-15): positions are in the scene.
+    property bool draggable: false
+    signal dragBegan(var window, point position)
+    signal dragMoved(point position)
+    signal dragEnded()
+    // The window in hand: its place stays open. And paler while the drag aims
+    // at another group.
+    property string heldId: ""
+    property bool quiet: false
+    // The card under the pointer, or -1: what a press would grab.
+    property int hoverCard: -1
+
     signal clicked(var window, int button)
     signal pressAndHold(var window)
     // The name (GroupName.qml).
@@ -152,6 +165,7 @@ Item {
     signal nameTyped(string text)
     signal nameKept(string text)
     signal nameCanceled()
+    signal nameUndo()
 
     // For the reports: each card's window as drawn, its amber edge and its
     // raised title bar, in global coordinates ([] when not shown), and a tile
@@ -165,7 +179,7 @@ Item {
             }
         }
         return { cards: cards, setFrame: tiled ? globalRect(setFrameItem) : [], setAimed: setEdge.visible,
-                 frame: layerNumber > 0 ? globalRect(dashes) : [], nameRect: globalRect(nameText) };
+                 frame: layerNumber > 0 ? globalRect(dashes) : [], hoverCard: hoverCard, nameRect: globalRect(nameText) };
     }
     function globalRect(item) {
         var p = item.mapToGlobal(0, 0);
@@ -183,7 +197,7 @@ Item {
         width: stack.width + 2 * pad
         height: stack.height + 2 * pad
         // A minimized layer waits, paler (the approved mockup).
-        opacity: stack.dimmed ? 0.25 : stack.note === "minimized" ? 0.62 : 1
+        opacity: stack.dimmed ? 0.25 : stack.quiet ? 0.55 : stack.note === "minimized" ? 0.62 : 1
         Behavior on opacity { NumberAnimation { duration: 140 * stack.speed } } // motion studies: 140 ms (guess)
         layer.enabled: opacity < 1
 
@@ -223,8 +237,16 @@ Item {
                     readonly property real restY: stack.tiled ? stack.setFrame.y + (window.y - stack.setBox.y) * stack.setScale
                                                               : (stack.shown - 1 - index) * stack.peek
                     readonly property bool lifted: raised && (stack.tiled || !front)
+                    readonly property bool held: window && stack.heldId !== "" && String(window.internalId) === stack.heldId
+                    readonly property bool pointed: stack.draggable && stack.hoverCard === index && stack.heldId === ""
                     // The window as drawn inside this card's box.
-                    readonly property rect painted: stack.fit(window, width, height)
+                    // One at the back keeps to the top of its box: its title
+                    // bar peeks out above the front window whatever their
+                    // shapes (rule 5.14), and can be grabbed there.
+                    readonly property rect painted: {
+                        var r = stack.fit(window, width, height);
+                        return front || stack.tiled ? r : Qt.rect(r.x, 0, r.width, r.height);
+                    }
 
                     x: stack.tiled ? stack.setFrame.x + (window.x - stack.setBox.x) * stack.setScale : 0
                     width: stack.tiled ? window.width * stack.setScale : stack.width
@@ -232,7 +254,8 @@ Item {
                                         : Math.max(1, stack.height - (stack.shown - 1) * stack.peek - stack.labelHeight)
                     // Back cards rise by their title bar's height when raised;
                     // the front card never moves (rule 5.17).
-                    y: restY - (lifted ? stack.peek * 2.5 : 0)
+                    // One under the pointer peeks out a little more.
+                    y: restY - (lifted ? stack.peek * 2.5 : pointed && !front && !stack.tiled ? 4 : 0)
                     z: front ? 100 : 50 - index
 
                     // Motion studies (alttab) and the decision log: 60 ms to
@@ -272,6 +295,7 @@ Item {
                         y: card.painted.y - pad
                         width: card.painted.width + 2 * pad
                         height: card.painted.height + 2 * pad
+                        visible: !card.held
                         layer.enabled: face.rotation !== 0
                         layer.smooth: true
                         layer.samples: 4
@@ -320,7 +344,7 @@ Item {
                                 border.width: 2
                                 border.color: stack.amber
                                 // A tile set is aimed as one (its frame).
-                                visible: card.raised || (card.front && stack.aimed && !stack.framed)
+                                visible: card.raised || (stack.aimed && !stack.framed && (stack.draggable && stack.hoverCard >= 0 ? card.pointed : card.front))
                             }
                             // The raised card's title bar turns amber (rule 5.17).
                             Rectangle {
@@ -362,10 +386,43 @@ Item {
                             MouseArea {
                                 anchors.fill: parent
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                hoverEnabled: stack.draggable
+                                onContainsMouseChanged: {
+                                    if (containsMouse) {
+                                        stack.hoverCard = card.index;
+                                    } else if (stack.hoverCard === card.index) {
+                                        stack.hoverCard = -1;
+                                    }
+                                }
                                 onClicked: mouse => stack.clicked(card.window, mouse.button)
                                 onPressAndHold: stack.pressAndHold(card.window)
                             }
                         }
+                    }
+                    DragHandler {
+                        target: null
+                        enabled: stack.draggable
+                        acceptedButtons: Qt.LeftButton
+                        onActiveChanged: {
+                            if (active) {
+                                stack.dragBegan(card.window, centroid.scenePosition);
+                            } else {
+                                stack.dragEnded();
+                            }
+                        }
+                        onCentroidChanged: if (active) stack.dragMoved(centroid.scenePosition)
+                    }
+                    // Where the window in hand came from.
+                    DashedBox {
+                        visible: card.held
+                        x: card.painted.x
+                        y: card.painted.y
+                        width: card.painted.width
+                        height: card.painted.height
+                        radius: Look.cardRadius
+                        stroke: Look.alpha(Look.label, 0.4)
+                        fill: Look.alpha(Look.label, 0.03)
+                        lineWidth: 1.2
                     }
                 }
             }
@@ -481,7 +538,19 @@ Item {
                         height: 22
                         radius: 7
                         antialiasing: true
-                        color: !visible || stack.tiled ? "transparent" : Look.badge(stack.name)
+                        // A group made by hand has a badge of its own: two
+                        // windows, one on the other. PLACEHOLDER colour (the
+                        // approved mockup's), until the theme names one.
+                        readonly property bool byHand: stack.kind === "custom"
+                        color: !visible || stack.tiled ? "transparent" : byHand ? "#c79bff" : Look.badge(stack.name)
+                        Item {
+                            visible: badge.byHand
+                            anchors.centerIn: parent
+                            width: 14
+                            height: 12
+                            Rectangle { width: 10; height: 8; radius: 1.5; antialiasing: true; color: "transparent"; border.width: 1.5; border.color: Look.dim }
+                            Rectangle { x: 4; y: 4; width: 10; height: 8; radius: 1.5; antialiasing: true; color: badge.color; border.width: 1.5; border.color: Look.dim }
+                        }
                         Row {
                             visible: stack.tiled
                             anchors.centerIn: parent
@@ -505,11 +574,11 @@ Item {
                             width: 16
                             height: 16
                             source: !stack.tiled && stack.windows.length > 0 && stack.windows[0] ? stack.windows[0].icon : ""
-                            visible: !stack.tiled && valid
+                            visible: !stack.tiled && !badge.byHand && valid
                         }
                         Text {
                             anchors.centerIn: parent
-                            visible: !stack.tiled && !appIcon.valid
+                            visible: !stack.tiled && !badge.byHand && !appIcon.valid
                             font.pixelSize: 11
                             font.bold: true
                             color: Look.dim
@@ -535,10 +604,11 @@ Item {
                         onTyped: text => stack.nameTyped(text)
                         onKept: text => stack.nameKept(text)
                         onCanceled: stack.nameCanceled()
+                        onUndo: stack.nameUndo()
                     }
                     Rectangle {
                         id: chip
-                        visible: stack.layerNumber > 0 ? stack.note !== "" : stack.windows.length > 1
+                        visible: stack.note !== "" || (stack.layerNumber === 0 && stack.windows.length > 1)
                         anchors.verticalCenter: nameText.verticalCenter
                         width: count.implicitWidth + (label.compact ? 12 : 18)
                         height: count.implicitHeight + 4
@@ -551,7 +621,7 @@ Item {
                             font.pixelSize: 12
                             font.bold: true
                             color: Look.label
-                            text: stack.layerNumber > 0 ? stack.note : label.compact ? String(stack.windows.length)
+                            text: stack.note !== "" ? stack.note : label.compact ? String(stack.windows.length)
                                 : (stack.tiled ? "tile set \u00B7 " : "") + stack.windows.length + " windows"
                         }
                     }

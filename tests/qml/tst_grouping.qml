@@ -148,15 +148,61 @@ TestCase {
 
     function test_custom() {
         var ws = sample();
-        var g = Grouping.regroup({}, {}, "a1", "window:b1");
+        var g = Grouping.regroup({}, "a1", "window:b1", ["b1"], {});
         compare(g, { a1: "New group", b1: "New group" });
-        g = Grouping.regroup(g, {}, "c1", "custom:New group");
-        g = Grouping.regroup(g, {}, "a2", "new");
+        g = Grouping.regroup(g, "c1", "custom:New group", ["a1", "b1"], {});
+        g = Grouping.regroup(g, "a2", "new", [], {});
         compare(g.a2, "New group 2");
         ws.forEach(function (w) { w.customGroup = g[w.id] || ""; });
         compare(keys(Grouping.group(ws, "custom")), ["custom:New group=b1,a1,c1", "custom:New group 2=a2", "window:c2=c2"]);
-        g = Grouping.ungroup(g, "a1");
-        compare(g.a1, undefined);
+        g = Grouping.leave(g, "a1", {});
+        compare(g, { b1: "New group", c1: "New group", a2: "New group 2" });
+    }
+    // Dropping on a stack groups the whole stack (the maintainer, 2026-12-15).
+    function test_dropOnAStackTakesTheWholeStack() {
+        var g = Grouping.regroup({}, "b1", "app:A", ["a2", "a1"], {});
+        compare(g, { a2: "New group", a1: "New group", b1: "New group" });
+        // Its windows leave the groups they were in.
+        g = Grouping.regroup({ a1: "Trip", x: "Trip", y: "Trip" }, "b1", "app:A", ["a2", "a1"], { Trip: true });
+        compare(g, { x: "Trip", y: "Trip", a2: "New group", a1: "New group", b1: "New group" });
+    }
+    // One window left: a typed name keeps the group, the offered one does not.
+    function test_lastWindow() {
+        var g = { a1: "New group", b1: "New group", c1: "Trip", c2: "Trip" };
+        compare(Grouping.leave(g, "a1", { Trip: true }), { c1: "Trip", c2: "Trip" });
+        compare(Grouping.leave(g, "c1", { Trip: true }), { a1: "New group", b1: "New group", c2: "Trip" });
+        compare(Grouping.leave(g, "none", {}), g);
+        // Moving on to another group counts as leaving.
+        compare(Grouping.regroup(g, "a1", "custom:Trip", ["c1", "c2"], {}), { a1: "Trip", c1: "Trip", c2: "Trip" });
+    }
+    // In Custom, the other windows keep the stacks of the tab you came from.
+    function test_customKeepsTheArrangement() {
+        var ws = sample();
+        ws[1].customGroup = "Trip"; // b1
+        compare(keys(Grouping.group(ws, "custom", "app")), ["custom:Trip=b1", "app:A=a2,a1", "tile-set:c1+c2=c1,c2"]);
+        compare(keys(Grouping.group(ws, "custom", "tile-sets")), ["custom:Trip=b1", "window:a2=a2", "window:a1=a1", "tile-set:c1+c2=c1,c2"]);
+        compare(keys(Grouping.group(ws, "custom", "ungrouped")), ["custom:Trip=b1", "window:a2=a2", "window:a1=a1", "window:c1=c1", "window:c2=c2"]);
+        // A set with a window in a group is a set no more here.
+        ws[3].customGroup = "Trip"; // c1
+        compare(keys(Grouping.group(ws, "custom", "app")), ["custom:Trip=b1,c1", "app:A=a2,a1", "app:C=c2"]);
+        // The other tabs build their own groups, whatever Custom holds.
+        compare(keys(Grouping.group(ws, "app")), ["app:B=b1", "app:A=a2,a1", "tile-set:c1+c2=c1,c2"]);
+    }
+    // Pulled out: the window stands alone, still tiled if it was.
+    function test_apart() {
+        var ws = sample();
+        ws[0].apart = true; // a1, from its app's stack
+        ws[3].apart = true; // c1, from its tile set
+        compare(keys(Grouping.group(ws, "app")), ["app:B=b1", "app:A=a2", "apart:a1=a1", "apart:c1=c1", "app:C=c2"]);
+        compare(Grouping.group(ws, "app").map(function (g) { return g.note || ""; }), ["", "", "set apart", "set apart", ""]);
+        compare(pile(ws), ["1:b1", "2:a2", "3:a1", "4:c1", "5:c2"]);
+        compare(notes(ws), ["floating", "floating", "floating", "set apart", ""]);
+        // Renaming it renames its app's stack.
+        compare(Grouping.withNames(Grouping.group(ws, "app"), { "app:A": "Thesis" }).map(function (g) { return g.name; }), ["B", "Thesis", "Thesis", "C", "C"]);
+        // It still covers what lies under it.
+        ws.push(win("d1", "D", 0, "left"));
+        compare(pile(ws)[5], "6:d1");
+        compare(notes(ws)[5], "covered");
     }
 
     function test_rename() {

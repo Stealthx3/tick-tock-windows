@@ -94,7 +94,9 @@ Item {
                 // from the overview's own pie.
                 var gw = TT.Actions.findWindow(KWin.Workspace, a.window || "");
                 if (gw && a.type === "window.ungroup") {
-                    TT.Shared.ungroup(a.window);
+                    if (!TT.Shared.leaveGroup(a.window)) {
+                        TT.Shared.pullOut(a.window);
+                    }
                 } else if (gw) {
                     TT.Shared.startGroupWith(a.window);
                     showOverview.arguments = ["group-with"];

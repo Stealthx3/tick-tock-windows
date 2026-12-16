@@ -847,9 +847,10 @@ def case_groupwith():
     opened, view = open_overview("timepiece")
     alone = view is not None and not any(A in c["windows"] and B in c["windows"] for c in view.get("cells", []))
     check("ungroup", a is not None and a.get("result") == "ok" and alone, json.dumps(view)[:400] if view else "")
-    # LW-62: Custom was for Group with…'s opening only; the next one is back
-    # in the mode before it (By app).
-    check("mode-back-after-group-with", view is not None and view.get("mode") == "app", json.dumps(view and view.get("mode")))
+    # A group was made, so Custom stays (2026-12-15); it ended with Ungroup,
+    # being down to one window and never named.
+    check("custom-stays-after-a-group-is-made", view is not None and view.get("mode") == "custom", json.dumps(view and view.get("mode")))
+    choose_tab(view, "app")
     check("host-knows-it-is-ungrouped", wait(lambda: not grouped(A)), dbus("Grouped", "string:" + A))
     close_overview()
     # Esc drops a waiting Group with… first; the overview stays open.
@@ -860,6 +861,10 @@ def case_groupwith():
     fake("key", KEY["esc"], "sleep", 400)
     v = report_after("overview-view", m2, lambda d: d.get("pendingGroupWith") == "")
     check("esc-drops-the-wait", v is not None and overview_open(), "")
+    close_overview()
+    # LW-62: with no group made, the next opening is back in By app.
+    opened, view = open_overview("timepiece")
+    check("mode-back-without-a-group", view is not None and view.get("mode") == "app", json.dumps(view and view.get("mode")))
     close_overview()
     m = mark()
     run_action({"type": "window.group-with", "window": "{no-such-window}"})
@@ -1119,6 +1124,316 @@ def case_rename():
     r = cell_with(view, ids["Alpha two"])["nameRect"]
     fake("move", r[0] + 8, r[1] + r[3] // 2, "sleep", 150, "click", "left", "sleep", 700)
     check("a-window-title-picks-the-window", not overview_open() and active_title() == "Alpha two", active_title())
+
+
+def case_grouping():
+    """Dragging in the overview (approved 2026-12-15): a group can be started
+    from any tab and shows in Custom, where the other windows keep the stacks
+    of the tab it came from; any card can be pulled out; Ctrl+Z undoes."""
+    ids = setup(desktop_entries=True)
+    if not ids:
+        return
+    GAMMA = "org.ticktock.test.gamma"
+    start_window("Gamma one", GAMMA)
+    ids["Gamma one"] = windows_by_title("g")["Gamma one"]["id"]
+    A1, A2, B, G = ids["Alpha one"], ids["Alpha two"], ids["Beta one"], ids["Gamma one"]
+    title = {v: k for k, v in ids.items()}
+
+    def sets(view):
+        return sorted(sorted(title[w] for w in c["windows"]) for c in view["cells"]) if view else None
+
+    def now(m, pred=lambda d: True, secs=4):
+        return report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0 and not d.get("drop") and pred(d), secs=secs)
+
+    def latest(pred=lambda d: True, secs=4):
+        """The layout as it is now, once it is settled and fits."""
+        time.sleep(0.9)
+        def last():
+            vs = [r["data"] for r in reports() if r["event"] == "overview-view"]
+            return vs[-1] if vs and len(vs[-1].get("cells", [])) > 0 and pred(vs[-1]) else None
+        return wait(last, secs)
+
+    def card(view, wid, title_bar=False):
+        k = [k for c in view["cells"] for k in c["cards"] if k["window"] == wid][0]["painted"]
+        return (k[0] + k[2] // 2, k[1] + (7 if title_bar else k[3] // 2))
+
+    def empty(view):
+        """A spot clear of every cell and of the slot."""
+        cells = [c["rect"] for c in view["cells"]] + ([view["newSlot"]] if view.get("newSlot") else []) + [[0, 0, 1280, 70]]
+        for y in range(740, 80, -20):
+            for x in range(20, 1260, 40):
+                if all(not (r[0] - 12 < x < r[0] + r[2] + 12 and r[1] - 12 < y < r[1] + r[3] + 12) for r in cells):
+                    return (x, y)
+        return (6, 300)
+
+    def targets(m):
+        return [r["data"]["label"] for r in reports()[m:] if r["event"] == "drop-target" and r["data"]["label"]]
+
+    # By app: Gamma onto Beta. The label says what will happen; the overview
+    # goes to Custom, the name is ready, and Alpha keeps its stack (Q11).
+    opened, view = open_overview("timepiece")
+    view = latest(lambda d: any(c["name"] == "Gamma" or c["name"] == "gamma" for c in d["cells"])) or view
+    check("by-app-first", view["mode"] == "app" and sets(view) == [["Alpha one", "Alpha two"], ["Beta one"], ["Gamma one"]], json.dumps(sets(view)))
+    m = mark()
+    drag(card(view, G), card(view, B))
+    v = now(m, lambda d: d["mode"] == "custom")
+    check("a-group-from-by-app-opens-custom", sets(v) == [["Alpha one", "Alpha two"], ["Beta one", "Gamma one"]], json.dumps(sets(v)))
+    check("the-label-named-the-drop", any(l.startswith("New group with ") for l in targets(m)), json.dumps(targets(m)))
+    check("its-name-is-ready", v is not None and v["renaming"] == "custom:New group", json.dumps(v and v["renaming"]))
+    # Ctrl+Z with nothing typed: the group and the tab are back.
+    m = mark()
+    fake("keydown", 29, "sleep", 60, "key", 44, "sleep", 60, "keyup", 29, "sleep", 500)
+    v = now(m, lambda d: d["mode"] == "app")
+    check("undo-goes-back-to-by-app", sets(v) == [["Alpha one", "Alpha two"], ["Beta one"], ["Gamma one"]] and v["renaming"] == "", json.dumps(sets(v)))
+    if not v:
+        return
+
+    # Dropping on a stack takes the whole stack (Q4).
+    m = mark()
+    drag(card(v, B), card(v, A2 if cell_with(v, A1)["windows"][0] == A2 else A1), picture="drag-onto-a-stack")
+    v = now(m, lambda d: d["mode"] == "custom")
+    check("the-whole-stack-joins", sets(v) == [["Alpha one", "Alpha two", "Beta one"], ["Gamma one"]] and any(l.endswith("(2)") for l in targets(m)), json.dumps([sets(v), targets(m)]))
+    m = mark()
+    fake(*typed("trip"), "key", KEY["enter"], "sleep", 500)
+    v = now(m, lambda d: any(c["name"] == "trip" for c in d["cells"]))
+    shot("grouping")
+
+    # Any card comes out, also one at the back by its title bar.
+    trip = [c for c in v["cells"] if c["name"] == "trip"][0]
+    back = trip["windows"][-1]
+    m = mark()
+    drag(card(v, back, title_bar=True), empty(v), steps=10, picture="drag-out")
+    d = report_after("pulled-out", m)
+    v = now(m, lambda d: any(c["name"] == "trip" and len(c["windows"]) == 2 for c in d["cells"]))
+    check("a-back-card-comes-out", d is not None and d["window"] == back and v is not None and "On its own" in targets(m), json.dumps([d, targets(m)]))
+    shot("taken-out")
+    check("a-note-offers-the-undo", v is not None and v["note"].endswith("taken out \u00b7 Ctrl+Z undoes"), json.dumps(v and v["note"]))
+    # Down to one window: a typed name keeps the group (Q7).
+    two = [c for c in v["cells"] if c["name"] == "trip"][0]["windows"]
+    m = mark()
+    drag(card(v, two[0]), empty(v), steps=10)
+    v = now(m, lambda d: any(c["name"] == "trip" and len(c["windows"]) == 1 for c in d["cells"]))
+    check("a-named-group-waits-with-one", v is not None, json.dumps(sets(v)))
+    m = mark()
+    for _ in range(2):
+        fake("keydown", 29, "sleep", 60, "key", 44, "sleep", 60, "keyup", 29, "sleep", 400)
+    v = now(m, lambda d: any(c["name"] == "trip" and len(c["windows"]) == 3 for c in d["cells"]))
+    check("undo-step-by-step", v is not None, json.dumps(sets(v)))
+    # An unnamed one ends (Q7).
+    m = mark()
+    drag(card(v, G), empty(v))  # alone already: nothing to leave
+    check("a-lone-window-has-nothing-to-leave", report_after("pulled-out", m, secs=0.5) is None, "")
+    v = latest() or v
+    m = mark()
+    drag(card(v, back, title_bar=True), card(v, G), steps=10)
+    v = now(m, lambda d: any(sorted(c["windows"]) == sorted([back, G]) for c in d["cells"]))
+    fake("key", KEY["esc"], "sleep", 400)
+    v = latest(lambda d: not d["renaming"]) or v
+    m = mark()
+    pair = [c for c in v["cells"] if sorted(c["windows"]) == sorted([back, G])]
+    if pair:
+        drag(card(v, pair[0]["windows"][0]), empty(v), steps=10)
+    v = now(m, lambda d: not any(c["name"] == "New group" for c in d["cells"]))
+    check("an-unnamed-group-ends", bool(pair) and v is not None, json.dumps(v and [c["name"] for c in v["cells"]]))
+    # Esc during a drag: nothing changes.
+    m = mark()
+    p, q = card(v, G), empty(v)
+    fake("move", *p, "sleep", 100, "down", "left", "sleep", 100, "move", p[0] + 40, p[1], "sleep", 60, "move", *q, "sleep", 150,
+         "key", KEY["esc"], "sleep", 200, "up", "left", "sleep", 400)
+    check("esc-cancels-a-drag", overview_open() and report_after("pulled-out", m, secs=0.5) is None and report_after("regrouped", m, secs=0.1) is None, "")
+    close_overview()
+
+    # A window opens during a drag: the drop still counts. The one in hand
+    # closes: nothing is left hanging.
+    opened, view = open_overview("timepiece")
+    v = latest() or view
+    p = card(v, G)
+    fake("move", *p, "sleep", 100, "down", "left", "sleep", 100, "move", p[0] + 30, p[1], "sleep", 60, "move", p[0] + 60, p[1] + 20, "sleep", 100)
+    start_window("Late one", GAMMA)
+    late = windows_by_title("late").get("Late one", {}).get("id")
+    title[late] = "Late one"
+    q = card(v, A1)
+    m = mark()
+    fake("move", q[0] - 20, q[1], "sleep", 80, "move", *q, "sleep", 200, "up", "left", "sleep", 700)
+    check("a-window-opening-does-not-break-a-drag", report_after("regrouped", m) is not None, "")
+    fake("key", KEY["esc"], "sleep", 400)
+    v = latest(lambda d: any(late in c["windows"] for c in d["cells"]))
+    check("and-shows-up-after-it", v is not None, "")
+    if v:
+        c = cell_with(v, late)
+        p = card(v, late, title_bar=c["windows"][0] != late)
+        fake("move", *p, "sleep", 100, "down", "left", "sleep", 100, "move", p[0] + 30, p[1], "sleep", 60, "move", p[0] + 60, p[1] + 20, "sleep", 100)
+        run_action({"type": "window.close", "window": late})
+        time.sleep(0.8)
+        m = mark()
+        fake("move", 40, 300, "sleep", 100, "up", "left", "sleep", 500)
+        v = latest(lambda d: d["drag"] == [] and not any(late in c["windows"] for c in d["cells"]))
+        check("the-window-in-hand-closing-ends-the-drag", v is not None and report_after("pulled-out", m, secs=0.3) is None, "")
+    for _ in range(3):
+        fake("keydown", 29, "sleep", 60, "key", 44, "sleep", 60, "keyup", 29, "sleep", 300)
+    close_overview()
+
+    # By app again: out of the app's stack and back (point 4).
+    opened, view = open_overview("timepiece")
+    check("custom-stays-chosen", view["mode"] == "custom", view["mode"])
+    v = choose_tab(view, "app")
+    v = latest(lambda d: d["mode"] == "app" and len(d["cells"]) == 3) or v
+    out = cell_with(v, A1)["windows"][1]
+    m = mark()
+    drag(card(v, out, title_bar=True), empty(v), steps=10)
+    v = now(m, lambda d: len(d["cells"]) == 4)
+    c = cell_with(v, out) if v else None
+    check("out-of-an-app-stack-it-stands-apart", c is not None and c["note"] == "set apart" and len(c["windows"]) == 1, json.dumps(c and c["note"]))
+    m = mark()
+    drag(card(v, out), card(v, A1 if out == A2 else A2), steps=10)
+    v = now(m, lambda d: len(d["cells"]) == 3)
+    check("and-goes-back", v is not None and report_after("put-back", m) is not None and "Back to Alpha" in targets(m), json.dumps(targets(m)))
+
+    # A spread: onto the window beside it, just those two.
+    start_window("Alpha three", ALPHA)
+    ids["Alpha three"] = windows_by_title("3")["Alpha three"]["id"]
+    title[ids["Alpha three"]] = "Alpha three"
+    time.sleep(1)
+    v = latest(lambda d: len(cell_with(d, A1)["windows"]) == 3) or v
+    m = mark()
+    x, y = card(v, cell_with(v, A1)["windows"][0])
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 900)
+    v = now(m, lambda d: d.get("spread") and len(d["cells"]) == 3)
+    m = mark()
+    drag(card(v, A1), card(v, A2), steps=8, picture="drag-in-a-spread")
+    v = now(m, lambda d: d["mode"] == "custom" and not d["spread"])
+    check("from-a-spread-just-those-two", v is not None and ["Alpha one", "Alpha two"] in sets(v) and ["Alpha three"] in sets(v), json.dumps(sets(v)))
+    fake("key", KEY["esc"], "sleep", 400)
+
+    # Out of a spread: let go in the row of small stacks, beside them.
+    v = choose_tab(v, "app")
+    v = latest(lambda d: d["mode"] == "app" and len(d["cells"]) == 3) or v
+    m = mark()
+    x, y = card(v, cell_with(v, A1)["windows"][0])
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 900)
+    v = now(m, lambda d: d.get("spread") and len(d["cells"]) == 3)
+    m = mark()
+    drag(card(v, A1), card(v, A1) and (640, 130), steps=6)  # higher up: nothing
+    check("higher-up-in-a-spread-it-goes-back", report_after("pulled-out", m, secs=0.6) is None, "")
+    m = mark()
+    drag(card(v, A1), (80, 690), steps=8)
+    d = report_after("pulled-out", m)
+    check("out-of-a-spread", d is not None and d["window"] == A1 and d["apart"] == "app", json.dumps(d))
+    fake("key", KEY["esc"], "sleep", 500)
+    v = latest() or v
+    # Touch: press and move drags; press and hold is still the pie.
+    v = choose_tab(v, "ungrouped")
+    v = latest(lambda d: d["mode"] == "ungrouped" and len(d["cells"]) == 5) or v
+    p, q = card(v, G), card(v, B)
+    m = mark()
+    seq = ["touch-down", 1, *p, "touch-frame", "sleep", 80]
+    for i in range(1, 9):
+        seq += ["touch-move", 1, p[0] + (q[0] - p[0]) * i // 8, p[1] + (q[1] - p[1]) * i // 8, "touch-frame", "sleep", 40]
+    fake(*seq, "sleep", 100, "touch-up", 1, "touch-frame", "sleep", 600)
+    v = now(m, lambda d: d["mode"] == "custom")
+    check("a-touch-drag-groups-too", v is not None and ["Beta one", "Gamma one"] in sets(v), json.dumps(sets(v)))
+    close_overview()
+
+
+def case_apart():
+    """A window pulled out of a tile set stays tiled and stands apart in the
+    overview (approved 2026-12-15), until it goes back, is tiled again,
+    untiled or maximized, changes screen, or closes."""
+    ids = setup()
+    if not ids:
+        return
+    A, B = ids["Alpha one"], ids["Beta one"]
+
+    def tile(t, side):
+        run_action({"type": "window.tile", "window": ids[t], "side": side})
+        time.sleep(0.5)
+
+    def in_set():
+        return sorted(by_id("set")[A]["tileSet"]) == sorted([A, B])
+
+    def view_now(m=0, pred=lambda d: True):
+        return report_after("overview-view", m, lambda d: len(d.get("cells", [])) > 0 and not d.get("drop") and pred(d), secs=4)
+
+    def painted(view, wid):
+        return centre([k for c in view["cells"] for k in c["cards"] if k["window"] == wid][0]["painted"])
+
+    def pull():
+        """B out of its set, by dragging it to empty space."""
+        opened, view = open_overview("timepiece")
+        if view["mode"] != "tile-sets":
+            view = choose_tab(view, "tile-sets")
+        m = mark()
+        drag(painted(view, B), (30, 400), steps=10, picture="drag-out-of-a-set")
+        return m, view_now(m, lambda d: any(c["windows"] == [B] and c["note"] == "set apart" for c in d["cells"]))
+
+    tile("Alpha one", "left")
+    tile("Beta one", "right")
+    check("a-set-first", in_set(), "")
+    was = by_id("g")[B]
+    m, v = pull()
+    labels = [r["data"]["label"] for r in reports()[m:] if r["event"] == "drop-target"]
+    check("the-label-says-it-stays-tiled", "On its own \u00b7 stays tiled" in labels, json.dumps(labels))
+    ws = by_id("after")
+    check("it-stays-tiled-where-it-is", v is not None and ws[B]["tiled"] and ws[B]["geometry"] == was["geometry"] and ws[A]["tiled"], json.dumps([was["geometry"], ws[B]["geometry"]]))
+    check("a-layer-of-its-own", v is not None and any(c["windows"] == [A] and len(c["windows"]) == 1 for c in v["cells"]) and not in_set(), json.dumps(v and [[c["windows"], c["note"]] for c in v["cells"]]))
+    shot("apart")
+    # Picking its old partner no longer brings it along.
+    run_action({"type": "window.activate", "window": ids["Alpha two"]})
+    close_overview()
+    run_action({"type": "window.minimize", "window": A})
+    run_action({"type": "window.minimize", "window": B})
+    time.sleep(0.4)
+    run_action({"type": "window.restore-tile-set", "window": A})
+    time.sleep(0.5)
+    ws = by_id("restored")
+    check("its-old-set-comes-back-without-it", not ws[A]["minimized"] and ws[B]["minimized"], "")
+    # The mark outlasts minimizing, closing the overview and another desktop.
+    run_action({"type": "window.activate", "window": B})
+    time.sleep(0.4)
+    for a in ("Switch to Next Desktop", "Switch to Previous Desktop"):
+        kwin_shortcut(a)
+        time.sleep(0.4)
+    check("the-mark-stays", not in_set(), "")
+    # Dropped on its old partner: back in the set.
+    m0 = mark()
+    opened, view = open_overview("timepiece")
+    view = view_now(m0, lambda d: any(c["note"] == "set apart" for c in d["cells"])) or view
+    m = mark()
+    drag(painted(view, B), painted(view, A), steps=10)
+    labels = [r["data"]["label"] for r in reports()[m:] if r["event"] == "drop-target"]
+    check("dropped-back-on-its-set", report_after("put-back", m) is not None and wait(in_set, 3) and any(l.startswith("Back to ") for l in labels), json.dumps(labels))
+    close_overview()
+
+    # What ends it: tiling again, maximizing.
+    def ends(name, act):
+        pull()
+        close_overview()
+        apart = not in_set()
+        act()
+        time.sleep(0.6)
+        tile("Beta one", "left")
+        tile("Beta one", "right")
+        check(name, apart and bool(wait(in_set, 3)), json.dumps(by_id("e")[B]["geometry"]))
+    # A small window behind a tall one still peeks out, to be grabbed there.
+    run_action({"type": "window.activate", "window": ids["Alpha two"]})
+    run_action({"type": "window.activate", "window": A})
+    time.sleep(0.4)
+    opened, view = open_overview("timepiece")
+    view = choose_tab(view, "app") if view["mode"] != "app" else view
+    run_action({"type": "window.minimize", "window": B})
+    close_overview()
+    opened, view = open_overview("timepiece")
+    cell = cell_with(view, A)
+    k = [k["painted"] for k in cell["cards"]]
+    check("a-back-card-of-another-shape-peeks-out", len(k) == 2 and k[1][1] <= k[0][1] - 8, json.dumps(k))
+    close_overview()
+    run_action({"type": "window.activate", "window": B})
+    time.sleep(0.4)
+    opened, view = open_overview("timepiece")
+    choose_tab(view, "tile-sets")
+    close_overview()
+    ends("tiling-again-ends-it", lambda: None)
+    ends("maximizing-ends-it", lambda: (run_action({"type": "window.maximize", "window": B}), time.sleep(0.4), run_action({"type": "window.maximize", "window": B})))
 
 
 def case_layers():
@@ -1462,11 +1777,16 @@ def case_fallback():
 
 
 
-def drag(frm, to, steps=6):
-    """Press at frm, move to `to` in steps, let go: one fake-input batch."""
+def drag(frm, to, steps=6, picture=""):
+    """Press at frm, move to `to` in steps, let go: one fake-input batch.
+    `picture` names a screenshot taken before letting go (shot())."""
     batch = ["move", frm[0], frm[1], "sleep", 100, "down", "left", "sleep", 150]
     for i in range(1, steps + 1):
         batch += ["move", frm[0] + (to[0] - frm[0]) * i // steps, frm[1] + (to[1] - frm[1]) * i // steps, "sleep", 60]
+    if picture and os.environ.get("TICKTOCK_TEST_SHOTS"):
+        fake(*batch, "sleep", 500)
+        shot(picture)
+        batch = []
     batch += ["sleep", 200, "up", "left", "sleep", 500]
     fake(*batch)
 
@@ -1525,6 +1845,8 @@ def case_custom():
     if not ids:
         return
     opened, view = open_overview("timepiece")
+    # From Ungrouped: Custom keeps the stacks of the tab it was reached from.
+    view = choose_tab(view, "ungrouped") or view
     mode = [x for x in view["modes"] if x["mode"] == "custom"][0]
     m = mark()
     x, y = centre(mode["rect"])

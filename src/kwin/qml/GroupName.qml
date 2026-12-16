@@ -28,6 +28,7 @@ Item {
     signal typed(string text)
     signal kept(string text)
     signal canceled()
+    signal undo() // Ctrl+Z with nothing typed yet
 
     // The field's room around the text, and the pencil's beside the name.
     readonly property real padding: 10
@@ -116,6 +117,9 @@ Item {
                 } else if (event.key === Qt.Key_Escape) {
                     event.accepted = true;
                     label.canceled();
+                } else if (event.key === Qt.Key_Z && (event.modifiers & Qt.ControlModifier) && text === label.text) {
+                    event.accepted = true;
+                    label.undo();
                 }
             }
         }
