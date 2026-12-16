@@ -184,6 +184,18 @@ Item {
         return { cards: cards, setFrame: tiled ? globalRect(setFrameItem) : [], setAimed: setEdge.visible,
                  frame: layerNumber > 0 ? globalRect(dashes) : [], hoverCard: hoverCard, badge: badge.visible ? String(badge.color) : "", nameRect: globalRect(nameText) };
     }
+    // Where its cards' windows are drawn at rest, in this item's coordinates:
+    // not where a card is now, which may still be on its way up (Behavior on y).
+    function restRects() {
+        var out = [];
+        for (var i = 0; i < cardRepeater.count; ++i) {
+            var c = cardRepeater.itemAt(i);
+            if (c) {
+                out.push(Qt.rect(c.x + c.painted.x, c.restY + c.painted.y, c.painted.width, c.painted.height));
+            }
+        }
+        return out;
+    }
     function globalRect(item) {
         var p = item.mapToGlobal(0, 0);
         return [Math.round(p.x), Math.round(p.y), Math.round(item.width), Math.round(item.height)];

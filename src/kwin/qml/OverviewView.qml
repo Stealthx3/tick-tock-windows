@@ -98,12 +98,11 @@ FocusScope {
             if (!st.windows || st.windows.length === 0 || st.width <= 1) {
                 return;
             }
-            var cards = st.chrome().cards;
+            var cards = st.restRects();
             st.windows.forEach(function (w, i) {
                 var c = cards[Math.min(i, cards.length - 1)];
                 if (c) {
-                    var p = view.mapFromGlobal(c.painted[0], c.painted[1]);
-                    out[Actions.idOf(w)] = Qt.rect(p.x, p.y, c.painted[2], c.painted[3]);
+                    out[Actions.idOf(w)] = st.mapToItem(view, c.x, c.y, c.width, c.height);
                 }
             });
         });
@@ -144,6 +143,7 @@ FocusScope {
             return false;
         }
         flight.parts = parts;
+        tellFlight("in");
         flyer.to = 1;
         flyer.restart();
         opening.restart();
@@ -165,6 +165,11 @@ FocusScope {
             }
         }
     }
+    function tellFlight(way) {
+        var list = r => [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)];
+        pieEvent("overview-flight", { way: way, ms: flyer.duration, screen: screen.name,
+            windows: flight.parts.map(p => ({ window: Actions.idOf(p.window), from: list(p.from), to: list(p.to), stays: p.stays })) });
+    }
     /// Back to the desktop, then `then()`.
     function leave(then) {
         afterLeaving = then;
@@ -178,6 +183,7 @@ FocusScope {
         opening.stop();
         closing.restart();
         flight.parts = parts;
+        tellFlight("out");
         flyer.to = 0;
         flyer.restart();
     }
