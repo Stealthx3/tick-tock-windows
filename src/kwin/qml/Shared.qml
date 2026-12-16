@@ -17,8 +17,17 @@ QtObject {
 
     // "app", "tile-sets", "custom" or "ungrouped" (grouping.js).
     property string groupMode: Grouping.defaultMode
-    // Custom mode: window id -> group name.
+    // The tab Custom was reached from: there, windows in no group keep its
+    // stacks (the maintainer, 2026-12-15).
+    property string arrangement: Grouping.defaultMode
+    onGroupModeChanged: if (groupMode !== "custom") arrangement = groupMode
+    // Custom mode: window id -> group name; and the names that were typed,
+    // which keep a group that is down to one window.
     property var customGroups: ({})
+    property var typedNames: ({})
+    // Windows pulled out of their app's stack or tile set: id -> "app" or
+    // "set", where it came from. They stand alone in By app and Tile sets.
+    property var apart: ({})
     // Names given to app stacks, tile sets and layers (grouping.js,
     // withNames()); a custom group is its name. Until logout, as the groups.
     property var names: ({})
@@ -29,6 +38,8 @@ QtObject {
     // The mode Group with… switched away from: Custom lasts for that opening
     // only, and the overview's closing puts this one back (LW-62).
     property string modeBeforeGroupWith: ""
+    // Once a group is made, Custom stays (2026-12-15); without one, closing
+    // the overview goes back.
     function startGroupWith(id) {
         if (groupMode !== "custom" && modeBeforeGroupWith === "") {
             modeBeforeGroupWith = groupMode;
@@ -294,7 +305,8 @@ QtObject {
             currentDesktop: w.desktops.length > 0 ? w.desktops[0].id : "",
             canCreateDesktop: ds.length < maxDesktops,
             otherScreens: others,
-            grouped: customGroups[id] !== undefined,
+            // Ungroup: out of a custom group, its app's stack or its tile set.
+            grouped: customGroups[id] !== undefined || groupOf(id).length > 1,
             canGroup: canGroup(w)
         };
     }
@@ -326,27 +338,189 @@ QtObject {
     }
 
     function groups(windows, mode, rank) {
-        return Grouping.withNames(Grouping.group(windows.map(function (w) { return describe(w, rank); }), mode || groupMode), names);
+        return Grouping.withNames(Grouping.group(windows.map(function (w) { return describe(w, rank); }), mode || groupMode, arrangement), names);
+    }
+    // The group a window is in on its screen, as the overview shows it: its
+    // windows' ids.
+    function groupOf(id) {
+        var w = Actions.findWindow(KWin.Workspace, id);
+        if (!w || !isShown(w)) {
+            return [];
+        }
+        var gs = groups(shownWindows(w.output, KWin.Workspace.currentDesktop));
+        var i = Grouping.groupOf(gs, id);
+        return i >= 0 ? gs[i].windows : [];
     }
 
-    function regroup(id, targetKey, windows) {
-        var byId = {};
-        windows.forEach(function (w) { byId[Actions.idOf(w)] = w; });
-        customGroups = Grouping.regroup(customGroups, byId, id, targetKey);
+    // Undo (Ctrl+Z in the overview, while it is open): what the groups, names
+    // and marks were before each change.
+    property var history: []
+    function remember() {
+        history = history.concat([{ customGroups: customGroups, typedNames: typedNames, names: names, apart: apart, groupMode: groupMode, arrangement: arrangement }]).slice(-50);
+    }
+    function forget() {
+        history = [];
+    }
+    function undo() {
+        if (history.length === 0) {
+            return false;
+        }
+        var was = history[history.length - 1];
+        history = history.slice(0, -1);
+        typedNames = was.typedNames;
+        names = was.names;
+        apart = was.apart;
+        customGroups = was.customGroups;
+        groupMode = was.groupMode;
+        arrangement = was.arrangement;
+        return true;
+    }
+
+    // `id` onto the group `targetKey` (grouping.js, regroup()): onto
+    // `members`, or the windows that group has among `windows`. Making a group
+    // shows it: the overview goes to Custom, from any tab.
+    function regroup(id, targetKey, windows, members) {
+        var there = members || [];
+        if (!members) {
+            groups(windows).forEach(function (g) {
+                if (g.key === targetKey) {
+                    there = g.windows;
+                }
+            });
+        }
+        if (targetKey !== "new" && there.length === 0) {
+            return; // the group is gone
+        }
+        remember();
+        customGroups = Grouping.regroup(customGroups, id, targetKey, there.filter(function (o) { return o !== id; }), typedNames);
+        modeBeforeGroupWith = "";
+        groupMode = "custom";
+    }
+
+    // Out of its group (a drop on empty space, the pie's Ungroup): a custom
+    // group loses it; out of an app's stack or a tile set it is set apart, and
+    // stays tiled. Returns whether there was anything to leave.
+    function pullOut(id) {
+        var gs = groups(shownWindows((Actions.findWindow(KWin.Workspace, id) || {}).output, KWin.Workspace.currentDesktop));
+        var i = Grouping.groupOf(gs, id);
+        var g = i >= 0 ? gs[i] : null;
+        if (g && g.kind !== "custom" && g.windows.length > 1) {
+            remember();
+            apart = Object.assign({}, apart, { [id]: g.kind === "tile-set" ? "set" : "app" });
+            return true;
+        }
+        return leaveGroup(id);
+    }
+    // Out of its custom group only, whatever tab shows (the title bar's pie).
+    function leaveGroup(id) {
+        if (customGroups[id] === undefined) {
+            return false;
+        }
+        remember();
+        customGroups = Grouping.leave(customGroups, id, typedNames);
+        return true;
+    }
+
+    // The group a set-apart window would go back to if it were dropped on
+    // `group`: the stack or tile set it was taken out of. null otherwise.
+    function backInto(id, group, windows) {
+        if (apart[id] === undefined || !group) {
+            return null;
+        }
+        var gs = Grouping.withNames(Grouping.group(windows.map(function (w) {
+            var d = describe(w);
+            return d.id === id ? Object.assign(d, { apart: false }) : d;
+        }), groupMode, arrangement), names);
+        var i = Grouping.groupOf(gs, id);
+        return i >= 0 && gs[i].windows.length > 1 && gs[i].windows.some(function (o) { return group.windows.indexOf(o) >= 0; }) ? gs[i] : null;
+    }
+    function putBack(id) {
+        remember();
+        endApart(id);
+    }
+    function endApart(id) {
+        if (apart[id] !== undefined) {
+            var left = Object.assign({}, apart);
+            delete left[id];
+            apart = left;
+        }
+    }
+
+    // "Set apart" ends when the window goes back (putBack), closes, moves to
+    // another screen or, taken out of a tile set, is tiled again, untiled or
+    // maximized (2026-12-15).
+    property var watched: ({})
+    onApartChanged: {
+        Actions.apart = apart;
+        watchApart();
+    }
+    function watchApart() {
+        for (var id in watched) {
+            if (apart[id] === undefined) {
+                watched[id].stop();
+                delete watched[id];
+            }
+        }
+        for (var other in apart) {
+            if (!watched[other]) {
+                watch(other);
+            }
+        }
+    }
+    function watch(id) {
+        var w = Actions.findWindow(KWin.Workspace, id);
+        if (!w) {
+            return;
+        }
+        var output = w.output;
+        var tile = w.tile;
+        var maximized = Actions.isMaximized(w);
+        function check() {
+            var mark = shared.apart[id];
+            if (mark !== undefined && (w.output !== output
+                    || (mark === "set" && (w.tile !== tile || Actions.isMaximized(w) !== maximized)))) {
+                shared.endApart(id);
+            }
+        }
+        w.outputChanged.connect(check);
+        w.tileChanged.connect(check);
+        w.maximizedChanged.connect(check);
+        watched[id] = { stop: function () {
+            w.outputChanged.disconnect(check);
+            w.tileChanged.disconnect(check);
+            w.maximizedChanged.disconnect(check);
+        } };
     }
 
     // Renames a group by its nameKey (grouping.js). A blank name brings the
     // automatic one back.
     function rename(nameKey, newName) {
-        if (nameKey.indexOf("custom:") === 0) {
-            customGroups = Grouping.rename(customGroups, nameKey.substring(7), newName);
-        } else if (nameKey !== "") {
-            names = Grouping.named(names, nameKey, newName);
+        if (nameKey === "") {
+            return;
         }
-    }
-
-    function ungroup(id) {
-        customGroups = Grouping.ungroup(customGroups, id);
+        remember();
+        if (nameKey.indexOf("custom:") !== 0) {
+            names = Grouping.named(names, nameKey, newName);
+            return;
+        }
+        var was = nameKey.substring(7);
+        var ids = Object.keys(customGroups).filter(function (id) { return customGroups[id] === was; });
+        if (ids.length === 0) {
+            return;
+        }
+        var renamed = Grouping.rename(customGroups, was, newName);
+        // The names that were typed, of the groups there still are.
+        var typed = {};
+        for (var id in renamed) {
+            if (typedNames[renamed[id]] && renamed[id] !== was) {
+                typed[renamed[id]] = true;
+            }
+        }
+        if (newName.trim() !== "") {
+            typed[renamed[ids[0]]] = true;
+        }
+        typedNames = typed;
+        customGroups = renamed;
     }
 
     // A closed window leaves its custom group (and the host's mirror).
@@ -355,8 +529,12 @@ QtObject {
         function onWindowRemoved(w) {
             var id = Actions.idOf(w);
             if (shared.customGroups[id] !== undefined) {
-                shared.ungroup(id);
+                shared.customGroups = Grouping.leave(shared.customGroups, id, shared.typedNames);
             }
+            if (shared.watched[id]) {
+                delete shared.watched[id]; // its signals go with it
+            }
+            shared.endApart(id);
         }
     }
 }

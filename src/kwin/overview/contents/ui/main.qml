@@ -46,6 +46,7 @@ KWin.SceneEffect {
 
     function openHere(way) {
         source = way;
+        TT.Shared.forget(); // undo reaches back to this opening
         TT.Shared.fetchSpeeds();
         visible = true;
         reporter.send("overview-opened", {
@@ -63,6 +64,7 @@ KWin.SceneEffect {
             return;
         }
         visible = false;
+        TT.Shared.forget();
         TT.Shared.endGroupWithMode(); // a Group with… left unpicked, and its Custom mode
         reporter.send("overview-closed", { source: source });
     }

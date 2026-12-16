@@ -24,6 +24,7 @@ GroupStack {
     onNameTyped: text => overview.renameDraft = text
     onNameKept: text => overview.finishRename(text)
     onNameCanceled: overview.cancelRename()
+    onNameUndo: overview.undo()
     kind: group.kind
     layerNumber: group.layer || 0
     note: group.note || ""
@@ -37,8 +38,13 @@ GroupStack {
     nameOpacity: overview.openFade
     Component.onCompleted: moveFrom(overview.fromRectOf(windows), overview.moveMs)
     dropTarget: overview.dropKey === group.key
-    // PLACEHOLDER wording: the plate shows a name for the drop.
-    dropText: group.kind === "custom" ? "Add to " + group.name : "New group with " + group.name
+    dropText: overview.dropLabel
+    quiet: overview.dropKey !== "" && !dropTarget
+    heldId: overview.heldId
+    draggable: overview.canDrag
+    onDragBegan: (window, position) => overview.beginDrag(window, group, position)
+    onDragMoved: position => overview.moveDrag(position)
+    onDragEnded: overview.endDrag()
     onClicked: (window, button) => {
         if (Shared.flipping) {
             // While Alt+Tab is up the flip ends on the window.
@@ -52,18 +58,5 @@ GroupStack {
     onPressAndHold: window => overview.openWindowPie(window, mapToItem(overview, width / 2, height / 2))
     HoverHandler {
         onPointChanged: if (hovered) cell.overview.hoverAim(cell.objectName, point.scenePosition)
-    }
-
-    DragHandler {
-        target: null
-        enabled: cell.overview.customMode
-        onActiveChanged: {
-            if (active) {
-                cell.overview.beginDrag(cell.windows[0], cell.group.key, cell.overview.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y));
-            } else {
-                cell.overview.endDrag();
-            }
-        }
-        onCentroidChanged: if (active) cell.overview.moveDrag(cell.overview.mapFromItem(null, centroid.scenePosition.x, centroid.scenePosition.y))
     }
 }

@@ -8,11 +8,12 @@
 //
 // A window is a plain object:
 //   { id, appId, appName, title, recency, customGroup,
-//     screen, x, y, width, height, stacking, tiled, minimized }
+//     screen, x, y, width, height, stacking, tiled, minimized, apart }
 // where recency is larger for more recently used windows, stacking is larger
 // for windows nearer the top, tiled is true for a window in a tile (and not
-// maximized), and customGroup is the key of its group in Custom mode ("" when
-// none).
+// maximized), customGroup is the key of its group in Custom mode ("" when
+// none), and apart is true for a window pulled out of its app's stack or its
+// tile set: it stands alone, still tiled if it was.
 //
 // The result is a list of groups, most recent first:
 //   { key, kind: "app" | "tile-set" | "custom" | "single", name, windows: [ids] }
@@ -86,6 +87,10 @@ function layers(windows) {
                     }
                 });
                 tiled.push({ window: w, depth: depth });
+                if (w.apart) {
+                    list.push({ windows: [w], tiled: true, apart: true, covered: depth > 1, minimized: minimized });
+                    return;
+                }
                 if (!byDepth[depth]) {
                     byDepth[depth] = { windows: [], tiled: true, covered: depth > 1, minimized: minimized };
                     list.push(byDepth[depth]);
@@ -114,6 +119,9 @@ function layerKey(ids) {
 function layerNote(layer) {
     if (layer.minimized) {
         return "minimized";
+    }
+    if (layer.apart) {
+        return "set apart";
     }
     if (layer.covered) {
         return "covered";
@@ -208,11 +216,15 @@ function ids(windows) {
     return windows.slice().sort(byRecency).map(function (w) { return w.id; });
 }
 
-function group(windows, mode) {
+// `arrangement`: in Custom mode, how the windows in no group are shown: as in
+// the tab the overview came from (the maintainer, 2026-12-15), "app",
+// "tile-sets" or "ungrouped".
+function group(windows, mode, arrangement) {
     if (modes.indexOf(mode) < 0) {
         mode = defaultMode;
     }
-    var found = mode === "app" || mode === "tile-sets" ? layers(windows) : [];
+    var rest = mode === "custom" ? arrangement || "ungrouped" : mode;
+    var found = rest === "app" || rest === "tile-sets" ? layers(windows) : [];
     if (mode === "tile-sets") {
         return found.map(function (l) {
             var one = l.windows.length === 1;
@@ -226,11 +238,16 @@ function group(windows, mode) {
             };
         });
     }
-    // By app, only a layer of two or more windows is a group of its own.
+    function inCustom(w) {
+        return mode === "custom" && !!w.customGroup;
+    }
+    // Here only a layer of two or more windows is a group of its own.
     var setOf = {};
     found.forEach(function (l) {
-        if (l.windows.length > 1) {
-            l.windows.forEach(function (w) { setOf[w.id] = l; });
+        var left = l.windows.filter(function (w) { return !inCustom(w); });
+        if (left.length > 1) {
+            var set = { key: layerKey(left.map(function (w) { return w.id; })), name: setName(left) };
+            left.forEach(function (w) { setOf[w.id] = set; });
         }
     });
     var sorted = windows.slice().sort(byRecency);
@@ -247,12 +264,16 @@ function group(windows, mode) {
 
     for (var i = 0; i < sorted.length; ++i) {
         var w = sorted[i];
-        if (setOf[w.id]) {
-            add("tile-set:" + setOf[w.id].key, "tile-set", setName(setOf[w.id].windows), w);
-        } else if (mode === "app") {
-            add("app:" + (w.appId || w.id), "app", w.appName || w.appId || w.title, w);
-        } else if (mode === "custom" && w.customGroup) {
+        if (inCustom(w)) {
             add("custom:" + w.customGroup, "custom", w.customGroup, w);
+        } else if (setOf[w.id]) {
+            add("tile-set:" + setOf[w.id].key, "tile-set", setOf[w.id].name, w);
+        } else if (rest === "app" && w.apart) {
+            add("apart:" + w.id, "app", w.appName || w.appId || w.title, w);
+            groups[groups.length - 1].note = "set apart";
+            groups[groups.length - 1].app = "app:" + (w.appId || w.id);
+        } else if (rest === "app") {
+            add("app:" + (w.appId || w.id), "app", w.appName || w.appId || w.title, w);
         } else {
             add("window:" + w.id, "single", w.title || w.appName, w);
         }
@@ -267,7 +288,7 @@ function group(windows, mode) {
 // not a group's name: its nameKey is "".
 function withNames(groups, names) {
     return groups.map(function (g) {
-        var key = g.kind === "single" ? (g.layer > 0 ? "tile-set:" + layerKey(g.windows) : "") : g.key;
+        var key = g.kind === "single" ? (g.layer > 0 ? "tile-set:" + layerKey(g.windows) : "") : g.app || g.key;
         return Object.assign({}, g, { nameKey: key, autoName: g.name, name: key && names[key] ? names[key] : g.name });
     });
 }
@@ -301,30 +322,39 @@ function groupOf(groups, id) {
     return -1;
 }
 
-// Custom mode: drops `id` onto the group `targetKey` (a custom group's key, or
-// a single window's key to start a new group with it), or into a new group of
-// its own when targetKey is "new". Returns the new custom-group map
-// (window id -> group name). `newName` names a group made here; PLACEHOLDER
-// default "New group" from the motion studies (ovgroup).
 var defaultGroupName = "New group";
 
-function regroup(customGroups, windowsById, id, targetKey, newName) {
+// Makes a custom group, or adds to one: `id` goes onto `targetKey`, a group
+// whose windows are `members`. A custom group is joined; any other stack or
+// window becomes a new group, the whole of it, with `id` (the maintainer,
+// 2026-12-15); "new" is a group of `id` alone. Returns the new custom-group
+// map (window id -> group name). `named` holds the names that were typed.
+function regroup(customGroups, id, targetKey, members, named) {
+    var moving = targetKey.indexOf("custom:") === 0 || targetKey === "new" ? [id] : members.concat([id]);
+    var out = customGroups;
+    moving.forEach(function (w) { out = leave(out, w, named); });
+    out = Object.assign({}, out);
+    var name = targetKey.indexOf("custom:") === 0 ? targetKey.substring(7) : uniqueName(out, defaultGroupName);
+    moving.forEach(function (w) { out[w] = name; });
+    return out;
+}
+
+// `id` leaves its custom group. A group left with one window ends, unless its
+// name was typed. Returns the new map.
+function leave(customGroups, id, named) {
+    var name = customGroups[id];
     var out = {};
+    var left = [];
     for (var k in customGroups) {
-        out[k] = customGroups[k];
-    }
-    var name = newName || defaultGroupName;
-    if (targetKey === "new") {
-        out[id] = uniqueName(out, name);
-    } else if (targetKey.indexOf("custom:") === 0) {
-        out[id] = targetKey.substring(7);
-    } else if (targetKey.indexOf("window:") === 0) {
-        var other = targetKey.substring(7);
-        if (other !== id) {
-            var n = uniqueName(out, name);
-            out[other] = n;
-            out[id] = n;
+        if (k !== id) {
+            out[k] = customGroups[k];
+            if (customGroups[k] === name) {
+                left.push(k);
+            }
         }
+    }
+    if (name !== undefined && left.length === 1 && !(named && named[name])) {
+        delete out[left[0]];
     }
     return out;
 }
@@ -349,16 +379,6 @@ function rename(customGroups, oldName, newName) {
     var out = {};
     for (var j in customGroups) {
         out[j] = customGroups[j] === oldName ? name : customGroups[j];
-    }
-    return out;
-}
-
-function ungroup(customGroups, id) {
-    var out = {};
-    for (var k in customGroups) {
-        if (k !== id) {
-            out[k] = customGroups[k];
-        }
     }
     return out;
 }

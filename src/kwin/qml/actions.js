@@ -67,6 +67,11 @@ function isTiled(window) {
     return !!window.tile && !isMaximized(window) && !window.fullScreen;
 }
 
+// The windows set apart (Shared.apart: id -> where from). This library is one
+// object for the overview and the script, so both leave such a window out of
+// its tile set.
+var apart = {};
+
 // What grouping.js needs to sort a window into the workspace's layers.
 function layerInfo(window) {
     return {
@@ -79,7 +84,8 @@ function layerInfo(window) {
         stacking: window.stackingOrder,
         tiled: isTiled(window),
         maximized: isMaximized(window),
-        minimized: window.minimized
+        minimized: window.minimized,
+        apart: apart[idOf(window)] !== undefined
     };
 }
 

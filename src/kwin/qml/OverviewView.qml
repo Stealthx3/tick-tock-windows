@@ -118,63 +118,165 @@ FocusScope {
     signal hostActionRequested(var action)
     signal done()
 
-    // Custom mode's drag to regroup (plate wov-group; motion studies, ovgroup).
+    // Dragging a window (the approved design of 2026-12-15): from any tab, any
+    // card of a stack or a spread, one window at a time. Where it is let go
+    // decides what happens: on a stack or a window, they become a group; on
+    // empty space, it stands on its own; where it came from, nothing.
     readonly property bool customMode: Shared.groupMode === "custom" && spreadKey === ""
+    // Not under an open pie: a pull on one of its slices would drag the card
+    // below it instead.
+    readonly property bool canDrag: !Shared.flipping && renaming === "" && !pieLayer.pieOpen
     property var dragWindow: null
-    property string dragFrom: ""
+    readonly property string heldId: dragWindow ? Actions.idOf(dragWindow) : ""
+    property var dragFrom: null      // the group it is dragged out of
     property point dragPos: Qt.point(0, 0)
-    property string dropKey: ""      // a group's key, "new", or ""
+    // What letting go would do: { key, label, group, members, back, out }, or
+    // null for nothing.
+    property var drop: null
+    readonly property string dropKey: drop && !drop.out ? drop.key : ""
+    readonly property string dropLabel: drop ? drop.label : ""
     // The group whose name is being edited, by its nameKey (grouping.js), and
     // what was typed so far.
     property string renaming: ""
     property string renameDraft: ""
     readonly property var renamingGroup: groups.filter(function (g) { return renaming !== "" && g.nameKey === renaming; })[0] || null
 
-    function groupKeyAt(pos) {
-        if (newSlot.visible && newSlot.contains(newSlot.mapFromItem(view, pos.x, pos.y))) {
-            return "new";
+    // The drop of the window in hand at `pos` (this item's coordinates).
+    function dropAt(pos) {
+        function over(item) {
+            return item && item.visible && item.contains(item.mapFromItem(view, pos.x, pos.y));
         }
-        var cells = groupCells();
-        for (var i = 0; i < cells.length; ++i) {
-            var c = cells[i];
-            if (c.contains(c.mapFromItem(view, pos.x, pos.y))) {
-                return c.objectName.substring(6);
+        if (over(newSlot)) {
+            return { key: "new", label: "", members: [] };
+        }
+        if (spreadKey !== "") {
+            for (var i = 0; i < shrunkRepeater.count; ++i) {
+                if (over(shrunkRepeater.itemAt(i))) {
+                    return dropOn(shrunkRepeater.itemAt(i).modelData);
+                }
             }
+            // A window beside it: just those two.
+            var beside = cellsIn(spreadLayout).filter(over)[0];
+            if (beside) {
+                var w = beside.windows[0];
+                return w === dragWindow ? null : { key: "window:" + Actions.idOf(w), label: "New group with " + w.caption, members: [Actions.idOf(w)] };
+            }
+            return over(otherRow) ? dropOut() : null;
         }
-        return "";
+        var cell = groupCells().filter(over)[0];
+        return cell ? dropOn(cell.group) : dropOut();
     }
-    function beginDrag(window, from, pos) {
+    function dropOn(group) {
+        var id = heldId;
+        if (group.windows.indexOf(id) >= 0) {
+            return null; // where it came from
+        }
+        var back = Shared.backInto(id, group, windows);
+        if (back) {
+            return { key: group.key, label: "Back to " + back.name, group: group, back: true };
+        }
+        if (group.kind === "custom") {
+            return { key: group.key, label: "Add to " + group.name, group: group };
+        }
+        return { key: group.key, label: "New group with " + group.name + (group.windows.length > 1 ? " (" + group.windows.length + ")" : ""), group: group };
+    }
+    function dropOut() {
+        if (!dragFrom || (dragFrom.windows.length < 2 && dragFrom.kind !== "custom")) {
+            return null; // it stands alone already
+        }
+        return { key: "", out: true, label: dragFrom.kind === "tile-set" ? "On its own \u00B7 stays tiled" : "On its own" };
+    }
+    function beginDrag(window, from, scenePos) {
+        if (!canDrag) {
+            return;
+        }
         dragWindow = window;
         dragFrom = from;
-        dragPos = pos;
-        dropKey = "";
+        moveDrag(scenePos);
     }
-    function moveDrag(pos) {
-        dragPos = pos;
-        var key = groupKeyAt(pos);
-        dropKey = key === dragFrom ? "" : key;
-    }
-    function endDrag() {
+    function moveDrag(scenePos) {
         if (!dragWindow) {
             return;
         }
-        var id = Actions.idOf(dragWindow);
-        var target = dropKey;
+        dragPos = view.mapFromItem(null, scenePos.x, scenePos.y);
+        var was = dropLabel + dropKey;
+        drop = dropAt(dragPos);
+        if (dropLabel + dropKey !== was) {
+            pieEvent("drop-target", { key: dropKey, label: dropLabel, out: !!drop && !!drop.out });
+        }
+    }
+    function cancelDrag() {
         dragWindow = null;
-        dropKey = "";
-        if (target === "") {
+        dragFrom = null;
+        drop = null;
+    }
+    function endDrag() {
+        if (!dragWindow) {
+            return; // let go with Esc before
+        }
+        var id = heldId;
+        var title = dragWindow.caption;
+        var to = drop;
+        cancelDrag();
+        if (!to) {
             return;
         }
-        Shared.regroup(id, target, windows);
+        if (to.out) {
+            pullOut(id, title);
+        } else if (to.back) {
+            Shared.putBack(id);
+            tell(title + " is back in its group");
+            pieEvent("put-back", { window: id });
+        } else {
+            makeGroup(id, title, to);
+        }
+    }
+    function pullOut(id, title) {
+        if (Shared.pullOut(id)) {
+            if (spreadGroup && spreadGroup.windows.length < 2) {
+                setSpread(""); // one window left: nothing to spread
+            }
+            tell(title + " taken out");
+            pieEvent("pulled-out", { window: id, apart: Shared.apart[id] || "" });
+        }
+    }
+    function makeGroup(id, title, to) {
+        var joined = to.key.indexOf("custom:") === 0;
+        // The switch slides to Custom once the group has closed up.
+        thumb.wait = Shared.groupMode !== "custom" ? regroupMs : 0;
+        setSpread("");
+        Shared.regroup(id, to.key, windows, to.members || to.group.windows);
         var name = Shared.customGroups[id] || "";
-        pieEvent("regrouped", { window: id, target: target, group: name });
-        // A group made here has its name ready to edit (plate wov-group).
-        if (target === "new" || target.indexOf("window:") === 0) {
+        pieEvent("regrouped", { window: id, target: to.key, group: name });
+        if (joined) {
+            tell(title + " added to " + name);
+        } else {
+            // A group made here has its name ready to edit (plate wov-group).
             renameDraft = name;
             renamingIsNew = true;
             renameOld = name;
             renaming = "custom:" + name;
         }
+    }
+    // Ctrl+Z: one change at a time, back to this opening of the overview.
+    function undo() {
+        if (Shared.undo()) {
+            renaming = "";
+            note = "";
+            pieEvent("undone", { mode: Shared.groupMode, left: Shared.history.length });
+            Qt.callLater(view.forceActiveFocus);
+        }
+    }
+    // What just changed, for a few seconds, and that it can be undone.
+    property string note: ""
+    function tell(what) {
+        note = what + " \u00B7 Ctrl+Z undoes";
+        noteTime.restart();
+    }
+    Timer {
+        id: noteTime
+        interval: 4000 // PLACEHOLDER
+        onTriggered: view.note = ""
     }
     function beginRename(group) {
         if (!group || group.nameKey === "" || Shared.flipping || pieLayer.pieOpen) {
@@ -192,6 +294,9 @@ FocusScope {
             renaming = "";
             if (text !== was) {
                 Shared.rename(key, text);
+                if (text.trim() !== "") {
+                    tell("Renamed to " + text.trim());
+                }
             }
             pieEvent("renamed", { key: key, from: was, to: text });
         }
@@ -349,7 +454,19 @@ FocusScope {
         onTriggered: view.keepAim()
     }
 
+    // Not while a window is in hand: that would take the card it is dragged
+    // by away. Done once it is let go.
+    property bool stale: false
+    onDragWindowChanged: {
+        if (dragWindow === null && stale) {
+            refresh();
+        }
+    }
     function refresh() {
+        stale = dragWindow !== null;
+        if (stale) {
+            return;
+        }
         remember(Shared.groupMode === "ungrouped" && lastMode !== "" && lastMode !== "ungrouped" ? dealMs : regroupMs);
         lastMode = Shared.groupMode;
         windows = Shared.shownWindows(screen, KWin.Workspace.currentDesktop);
@@ -414,7 +531,7 @@ FocusScope {
         if (Shared.pendingGroupWith !== "") {
             var joining = Shared.pendingGroupWith;
             Shared.pendingGroupWith = "";
-            Shared.regroup(joining, group.key, windows);
+            Shared.regroup(joining, group.key, windows, group.windows);
             pieEvent("grouped", { window: joining, target: group.key });
             return;
         }
@@ -476,7 +593,8 @@ FocusScope {
                  hint: hintText.text, otherGroupsHeading: otherGroupsHeading.visible,
                  selection: activeField() ? [String(activeField().selectionColor), String(activeField().selectedTextColor)] : [],
                  nameField: activeField() ? [Math.round(activeField().mapToGlobal(0, 0).x), Math.round(activeField().mapToGlobal(0, 0).y), Math.round(activeField().width), Math.round(activeField().height)] : [],
-                 aimed: aimedKey,
+                 aimed: aimedKey, note: note, undo: Shared.history.length,
+                 drop: drop ? { key: drop.key, label: drop.label, out: !!drop.out, back: !!drop.back } : null,
                  drag: drag ? [Math.round(drag.x), Math.round(drag.y), Math.round(dragged.thumbWidth), Math.round(dragged.thumbHeight)] : [],
                  look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
     }
@@ -522,7 +640,12 @@ FocusScope {
     Connections {
         target: KWin.Workspace
         function onWindowAdded() { view.refresh(); }
-        function onWindowRemoved() { view.refresh(); }
+        function onWindowRemoved(w) {
+            if (w === view.dragWindow) {
+                view.cancelDrag();
+            }
+            view.refresh();
+        }
     }
     Connections {
         target: Shared
@@ -530,6 +653,7 @@ FocusScope {
         function onAppNamesChanged() { view.refresh(); }
         function onCustomGroupsChanged() { view.refresh(); }
         function onNamesChanged() { view.refresh(); }
+        function onApartChanged() { view.refresh(); }
 
         // Alt+Tab inside the overview (rules 5.15 to 5.17): the TabBox
         // package (src/kwin/deck) holds the keys and the pointer while Alt is
@@ -605,7 +729,9 @@ FocusScope {
     property bool enterPressed: false
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            if (Shared.pendingGroupWith !== "") {
+            if (dragWindow !== null) {
+                cancelDrag();
+            } else if (Shared.pendingGroupWith !== "") {
                 Shared.pendingGroupWith = "";
             } else if (filterText !== "") {
                 filterText = "";
@@ -626,6 +752,8 @@ FocusScope {
             if (!event.isAutoRepeat) {
                 enterPressed = true;
             }
+        } else if (event.key === Qt.Key_Z && (event.modifiers & Qt.ControlModifier)) {
+            undo();
         } else if (event.key === Qt.Key_F2) {
             renameAimed();
         } else if (event.key === Qt.Key_Backspace) {
@@ -692,8 +820,21 @@ FocusScope {
             radius: height / 2
             antialiasing: true
             color: view.amber
-            Behavior on x { NumberAnimation { duration: view.nameFadeMs * view.speed; easing.type: Easing.InOutCubic } }
-            Behavior on width { NumberAnimation { duration: view.nameFadeMs * view.speed; easing.type: Easing.InOutCubic } }
+            // After a drop that made a group: the group closes up first.
+            property int wait: 0
+            Behavior on x {
+                SequentialAnimation {
+                    PauseAnimation { duration: thumb.wait * view.speed }
+                    NumberAnimation { duration: view.nameFadeMs * view.speed; easing.type: Easing.InOutCubic }
+                    ScriptAction { script: thumb.wait = 0 }
+                }
+            }
+            Behavior on width {
+                SequentialAnimation {
+                    PauseAnimation { duration: thumb.wait * view.speed }
+                    NumberAnimation { duration: view.nameFadeMs * view.speed; easing.type: Easing.InOutCubic }
+                }
+            }
         }
         Row {
             id: modeRow
@@ -716,6 +857,15 @@ FocusScope {
                         font.bold: true
                     }
                     MouseArea { anchors.fill: parent; onClicked: view.setMode(parent.mode) }
+                    // Where letting go now would lead.
+                    DashedBox {
+                        anchors.fill: parent
+                        radius: height / 2
+                        stroke: view.amber
+                        fill: "transparent"
+                        lineWidth: 1.2
+                        visible: parent.mode === "custom" && Shared.groupMode !== "custom" && view.drop !== null && !view.drop.out && !view.drop.back
+                    }
                 }
             }
         }
@@ -901,13 +1051,13 @@ FocusScope {
             font.pixelSize: 12
             // PLACEHOLDER wording for the pie's line.
             text: pieLayer.pieOpen ? "Pick an action \u00B7 Esc closes the pie"
-                : view.renaming !== "" ? "Type a name \u00B7 Enter keeps it \u00B7 " + (view.renamingIsNew ? "Esc keeps \u201C" + view.renameOld + "\u201D" : "Esc keeps the old one \u00B7 empty brings \u201C" + view.renameAuto + "\u201D back")
+                : view.renaming !== "" ? "Type a name \u00B7 Enter keeps it \u00B7 " + (view.renamingIsNew ? "Esc keeps \u201C" + view.renameOld + "\u201D \u00B7 Ctrl+Z undoes" : "Esc keeps the old one \u00B7 empty brings \u201C" + view.renameAuto + "\u201D back")
                 : Shared.flipping ? "Release Alt to switch to the raised window"
+                : view.dragWindow !== null ? "Drop on a stack to group \u00B7 on empty space to take it out \u00B7 Esc cancels"
                 : view.spreadKey !== "" ? "Click a window to switch \u00B7 right-click or press and hold for its pie"
-                : view.customMode ? "Drop a window on a group to join it \u00B7 on another window to start a group \u00B7 click a name to rename it"
-                : Shared.groupMode === "tile-sets" ? "Click a layer to bring it to the top \u00B7 click a name to rename it \u00B7 Esc closes"
-                : Shared.groupMode === "ungrouped" ? "Click a window to switch \u00B7 Esc closes"
-                : "Click a group to spread it \u00B7 click a name to rename it \u00B7 Esc closes"
+                : Shared.groupMode === "tile-sets" ? "Click a layer to bring it to the top \u00B7 drag a window to group it \u00B7 click a name to rename"
+                : Shared.groupMode === "ungrouped" ? "Click a window to switch \u00B7 drag it onto another to group"
+                : "Click to spread \u00B7 drag a window to group it or take it out \u00B7 click a name to rename"
         }
     }
 
@@ -944,6 +1094,14 @@ FocusScope {
                     nameOpacity: view.openFade
                     Component.onCompleted: moveFrom(view.fromRectOf([wcell.modelData]), view.moveMs)
                     objectName: "window:" + Actions.idOf(wcell.modelData)
+                    dropTarget: view.dropKey === objectName
+                    dropText: view.dropLabel
+                    quiet: view.dropKey !== "" && !dropTarget
+                    heldId: view.heldId
+                    draggable: view.canDrag
+                    onDragBegan: (window, position) => view.beginDrag(window, view.spreadGroup, position)
+                    onDragMoved: position => view.moveDrag(position)
+                    onDragEnded: view.endDrag()
                     aimed: view.aimedKey === objectName
                     onClicked: (window, button) => {
                         if (button === Qt.RightButton) {
@@ -963,6 +1121,20 @@ FocusScope {
         }
     }
 
+    // While a window is dragged out of a spread, the row below takes it: on
+    // its own, beside the small stacks.
+    DashedBox {
+        id: otherRow
+        x: 20
+        width: parent.width - 40
+        y: parent.height * 0.7
+        height: shrunkRow.y + 120 - y + 12
+        visible: view.spreadKey !== "" && view.dragWindow !== null
+        radius: Look.dropFrameRadius
+        stroke: Look.alpha(view.amber, view.drop && view.drop.out ? 1 : 0.35)
+        fill: Look.alpha(view.amber, view.drop && view.drop.out ? 0.05 : 0)
+        lineWidth: 1.5
+    }
     // The other groups, shrunk to a row of small stacks below (plate wov-spread).
     Row {
         id: shrunkRow
@@ -992,6 +1164,9 @@ FocusScope {
                 origin: Qt.point(shrunkRow.x + x, shrunkRow.y + y)
                 nameFadeMs: view.nameFadeMs
                 nameOpacity: view.openFade
+                dropTarget: view.dropKey === modelData.key
+                dropText: view.dropLabel
+                quiet: view.dropKey !== "" && !dropTarget
                 Component.onCompleted: moveFrom(view.fromRectOf(windows), view.moveMs)
                 onClicked: (window, button) => view.pickGroup(modelData)
             }
@@ -1010,6 +1185,7 @@ FocusScope {
         height: 34
         radius: 6
         antialiasing: true
+        z: view.dragWindow !== null ? 800 : 0
         color: Look.alpha(Look.label, view.dropKey === "new" ? 0.2 : 0.06)
         border.width: view.dropKey === "new" ? 3 : 1
         border.color: view.dropKey === "new" ? view.amber : Look.alpha(Look.label, 0.4)
@@ -1048,6 +1224,67 @@ FocusScope {
             antialiasing: true
             Behavior on scale { NumberAnimation { duration: 120 * view.speed } }
             Behavior on rotation { NumberAnimation { duration: 120 * view.speed } }
+            // The amber edge of what is aimed, in its glow.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -5
+                color: "transparent"
+                radius: Look.glowRadius
+                antialiasing: true
+                border.width: 5
+                border.color: Look.glow
+            }
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -2
+                color: "transparent"
+                radius: Look.cardRadius
+                antialiasing: true
+                border.width: 2
+                border.color: view.amber
+            }
+        }
+    }
+
+    // Over empty space: what letting go there does, under the window in hand.
+    Rectangle {
+        visible: view.dragWindow !== null && view.drop !== null && !!view.drop.out
+        z: 901
+        x: Math.max(8, Math.min(view.width - width - 8, view.dragPos.x - width / 2))
+        y: Math.min(view.height - height - 8, view.dragPos.y + dragged.thumbHeight / 2 + 14)
+        width: outText.implicitWidth + 24
+        height: outText.implicitHeight + 8
+        radius: height / 2
+        antialiasing: true
+        color: view.amber
+        Text { id: outText; anchors.centerIn: parent; font.bold: true; color: Look.onAccent; text: view.dropLabel }
+    }
+    // What just changed, and the undo.
+    Rectangle {
+        id: noteBox
+        z: 940
+        anchors.bottom: hint.top
+        anchors.bottomMargin: view.customMode ? 50 : 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: noteText.implicitWidth + 28
+        height: noteText.implicitHeight + 10
+        radius: height / 2
+        antialiasing: true
+        color: Look.plate
+        border.color: Look.alpha(view.amber, 0.55)
+        opacity: view.note !== "" ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: view.nameFadeMs * view.speed } }
+        property string shown: ""
+        Text { id: noteText; anchors.centerIn: parent; font.pixelSize: 12; color: Look.label; text: noteBox.shown }
+        Connections {
+            target: view
+            function onNoteChanged() {
+                if (view.note !== "") {
+                    noteBox.shown = view.note; // stays while it fades
+                }
+                settle.restart();
+            }
         }
     }
 
@@ -1112,7 +1349,7 @@ FocusScope {
             view.pieEvent("group-with", { window: Shared.pendingGroupWith });
         }
         onUngroup: window => {
-            Shared.ungroup(Actions.idOf(window));
+            view.pullOut(Actions.idOf(window), window.caption);
             view.pieEvent("ungrouped", { window: Actions.idOf(window) });
         }
         onHostAction: action => view.hostActionRequested(action)
