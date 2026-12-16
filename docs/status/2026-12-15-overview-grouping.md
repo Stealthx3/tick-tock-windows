@@ -11,7 +11,15 @@ The third of four pull requests for the approved window-overview design (`docs/d
 - **Group with…** (changes LW-62): once a group is made, Custom stays. Left with Esc, the next opening is back in the tab before it.
 - The badge for groups made by hand is new. PLACEHOLDER colour until a theme names one.
 
-Tested: `qml.grouping`, the new `e2e.grouping` and `e2e.apart`, and @@RESULTS@@
+Tested: `qml.grouping`, the new `e2e.grouping` and `e2e.apart`, and the whole suite:
+
+| Where | Plasma | Result |
+|---|---|---|
+| The Dell, in a slot | KWin 6.7.5 | 29 tests, 0 failed; `fallback` skipped, as always there |
+| The Ubuntu 26.04 image | 6.6 | 28 tests, 0 failed; `titlebar` and `reader` skipped |
+| The lab's Arch image | KWin 6.8.3 | 26 tests, 0 failed; the same two skipped |
+
+Cards at the back of a stack now keep to its top, so a small window behind a tall one still shows its title bar (rule 5.14).
 
 Settles audit W-05 and LW-25's hint: the hints now say what works.
 
