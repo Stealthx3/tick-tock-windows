@@ -567,13 +567,28 @@ Item {
                                 }
                             }
                         }
+                        // The theme's own icon for the app where it has one, as the
+                        // pies draw it, in the ink of the badge's other glyphs.
+                        Loader {
+                            id: themeIcon
+                            readonly property bool drawn: visible && item !== null && item.valid
+                            anchors.centerIn: parent
+                            width: 16
+                            height: 16
+                            visible: !stack.tiled && !badge.byHand && stack.windows.length > 0 && !!stack.windows[0]
+                            sourceComponent: Look.appIcon
+                            onLoaded: {
+                                item.app = Qt.binding(() => stack.windows.length > 0 && stack.windows[0] ? stack.windows[0].desktopFileName || "" : "");
+                                item.color = Qt.binding(() => Look.dim);
+                            }
+                        }
                         Kirigami.Icon {
                             id: appIcon
                             anchors.centerIn: parent
                             width: 16
                             height: 16
                             source: !stack.tiled && stack.windows.length > 0 && stack.windows[0] ? stack.windows[0].icon : ""
-                            visible: !stack.tiled && !badge.byHand && valid
+                            visible: !stack.tiled && !badge.byHand && valid && !themeIcon.drawn
                         }
                         Text {
                             anchors.centerIn: parent
