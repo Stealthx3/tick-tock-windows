@@ -411,29 +411,28 @@ def click_slice(pie, sid):
     return m
 
 
-# tick-tock-controls' notch: 72 px past the grab at zoom 1, and 25 px of give
-# (PullSettings). The pull is measured radially from the pie's centre, in any
-# direction, and the ring turns to follow it (pie-engine#104, controls#68).
-NOTCH, GIVE = 72, 25
+# tick-tock-controls' notch, PullSettings::notchDistance (src/core/pull.h): how
+# far past the rim a pull must go to run its action, at zoom 1. The only copy
+# here; nothing in the running shell reports it. The pulls below go to 1.2
+# times the notch, since a release anywhere beyond it runs the action.
+NOTCH = 110
+# tick-tock-pie-engine's Metrics: the rim and the hub at zoom 1.
+RIM, HUB = 150, 54
 SCREEN = (0, 0, 1280, 800)  # run-e2e.sh's one virtual output
 
 
-def pull_slice(pie, sid, screen=SCREEN):
-    """Grabs a pull slice and drags it past its notch, then lets go.
+def pull_out(name, cx, cy, r, z, a, press, screen=SCREEN):
+    """Presses at `press` on the slice at angle `a` of the pie centred on
+    (cx, cy), with its rim at `r` at zoom `z`, pulls it past its notch and lets
+    go there.
 
-    Pressed on the slice, the pointer goes just past the rim along the slice
-    (the grab), then curves outward to the notch plus half the give, towards
-    the slice's own direction if the screen has room there and otherwise the
-    nearest direction that does (the engine keeps room in at least one).
-    Returns the mark before the press."""
-    sl = need(slice_of(need(pie, "no pie to pull %s on" % sid), sid), "no slice %s on the pie" % sid)
-    cx, cy = pie["center"]
-    # The report's rim point lies 1.6 radii out along the slice.
-    r = math.hypot(sl["rim"][0] - cx, sl["rim"][1] - cy) / 1.6
-    z = pie.get("zoom") or 1
-    a = sl["angle"]
+    The pull is measured radially from the pie's centre, in any direction, and
+    the ring turns to follow it (pie-engine#104, controls#68). The pointer goes
+    just past the rim along the slice, then curves outward, towards the slice's
+    own direction if the screen has room there and otherwise the nearest
+    direction that does (the engine keeps room in at least one)."""
     grab = r + 6
-    reach = r + (NOTCH + GIVE / 2) * z
+    reach = r + 1.2 * NOTCH * z
 
     def at(deg, dist):
         t = math.radians(deg)
@@ -447,21 +446,32 @@ def pull_slice(pie, sid, screen=SCREEN):
         steps = max(6, int(abs(turn) / 10))
         return [at(a + turn * i / steps, grab + (reach - grab) * i / steps) for i in range(1, steps + 1)]
 
+    # The slice's own direction first, then 5 degrees further off each time.
     route = None
-    for d in sorted(range(0, 360, 5), key=lambda d: abs(((d - a + 180) % 360) - 180)):
-        if on_screen(at(a, grab)) and all(on_screen(pt) for pt in path(d)):
-            route = path(d)
+    for d in sorted(range(0, 360, 5), key=lambda d: abs(((d + 180) % 360) - 180)):
+        if on_screen(at(a, grab)) and all(on_screen(pt) for pt in path(a + d)):
+            route = path(a + d)
             break
-    info("pull", json.dumps({"slice": sid, "center": pie["center"], "radius": round(r), "zoom": z, "angle": a,
+    info("pull", json.dumps({"slice": name, "center": [cx, cy], "radius": round(r), "zoom": z, "angle": a,
                              "to": route[-1] if route else None}))
-    need(route, "no direction with room for the %s pull's notch (%d px from the centre)" % (sid, reach))
-    m = mark()
-    seq = ["move", sl["point"][0], sl["point"][1], "sleep", 150, "down", "left", "sleep", 100]
+    need(route, "no direction with room for the %s pull's notch (%d px from the centre)" % (name, reach))
+    seq = ["move", press[0], press[1], "sleep", 150, "down", "left", "sleep", 100]
     seq += ["move"] + at(a, grab) + ["sleep", 60]
     for pt in route:
         seq += ["move", pt[0], pt[1], "sleep", 40]
     seq += ["sleep", 200, "up", "left", "sleep", 500]
     fake(*seq)
+
+
+def pull_slice(pie, sid, screen=SCREEN):
+    """Pulls a slice of the overview's window pie past its notch. Returns the
+    mark before the press."""
+    sl = need(slice_of(need(pie, "no pie to pull %s on" % sid), sid), "no slice %s on the pie" % sid)
+    cx, cy = pie["center"]
+    # The report's rim point lies 1.6 radii out along the slice.
+    r = math.hypot(sl["rim"][0] - cx, sl["rim"][1] - cy) / 1.6
+    m = mark()
+    pull_out(sid, cx, cy, r, pie.get("zoom") or 1, sl["angle"], sl["point"], screen)
     return m
 
 
@@ -2459,9 +2469,7 @@ def ctx_click(label):
 
 
 def ctx_pull(label):
-    """A destructive slice is pulled past the rim (rules 2.14, 2.29): press on
-    it and pull outward along its angle."""
-    import math
+    """A destructive slice is pulled past the rim (rules 2.14, 2.29)."""
     p = ctx_point(label)
     angles = dict(a.split("@") for a in ctx_prop("SliceAngles").split("|") if "@" in a)
     labels = ctx_prop("Slices").split("|")
@@ -2470,11 +2478,12 @@ def ctx_pull(label):
     if not p or sid not in angles:
         info("no pull slice", label, ctx_prop("SliceAngles"))
         return False
-    a = math.radians(float(angles[sid].split()[0]))
-    q = (round(p[0] + 240 * math.sin(a)), round(p[1] - 240 * math.cos(a)))
-    fake("move", p[0], p[1], "sleep", 150, "down", "left", "sleep", 100,
-         "move", (p[0] + q[0]) // 2, (p[1] + q[1]) // 2, "sleep", 100,
-         "move", q[0], q[1], "sleep", 200, "up", "left", "sleep", 500)
+    a = float(angles[sid].split()[0])
+    # The host reports no centre for a submenu's pie: its SlicePoint lies 6 px
+    # out of the hub along the slice.
+    t = math.radians(a)
+    cx, cy = round(p[0] - (HUB + 6) * math.sin(t)), round(p[1] + (HUB + 6) * math.cos(t))
+    pull_out(label, cx, cy, RIM, 1, a, p)
     return True
 
 
