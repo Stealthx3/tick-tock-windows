@@ -446,7 +446,8 @@ QtObject {
     }
     function moveBack(moved) {
         var w = Actions.findWindow(KWin.Workspace, moved.id);
-        if (!w) {
+        // Its screen may be gone since: then it stays where it is.
+        if (!w || !KWin.Workspace.screens.some(function (s) { return s === moved.output; })) {
             return;
         }
         KWin.Workspace.sendClientToScreen(w, moved.output);

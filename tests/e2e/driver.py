@@ -1085,6 +1085,18 @@ def case_crossing():
     fake("move", *p, "sleep", 100, "down", "left", "sleep", 100, "move", p[0] - 60, p[1], "sleep", 60, "move", 1000, 600, "sleep", 150,
          "key", KEY["esc"], "sleep", 200, "up", "left", "sleep", 400)
     check("esc-cancels-over-there", by_id("x")[B]["screen"] == scaled and overview_open(), "")
+    # The screen it came from is unplugged: undo leaves it where it is, and
+    # KWin is well.
+    v = views()
+    drag(card(v[scaled], B), here, steps=14)
+    time.sleep(0.5)
+    moved = by_id("p")[B]["screen"]
+    subprocess.run(["kscreen-doctor", "output.%s.disable" % scaled], stdout=APP_LOG, stderr=APP_LOG, timeout=20)
+    time.sleep(1.5)
+    info("after unplugging", "open" if overview_open() else "closed", json.dumps([o.get("enabled") for o in kscreen_outputs()]))
+    ctrl_z()
+    now = by_id("q")
+    check("undo-after-its-screen-is-gone", moved == plain and B in now and now[B]["screen"] == plain, json.dumps(now.get(B, {}).get("screen")))
     close_overview()
 
 
