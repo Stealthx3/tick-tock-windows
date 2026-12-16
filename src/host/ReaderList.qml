@@ -14,7 +14,7 @@ Rectangle {
     id: list
 
     // From the KWin side: {mode: "overview"|"flip", groupMode, pending,
-    // selected, groups: [{key, kind, name, windows: [{id, title, app, menu}]}]}
+    // selected, groups: [{key, kind, name, nameKey, windows: [{id, title, app, menu}]}]}
     // where menu is the window pie's document ("" without it).
     property var payload: ({ groups: [] })
     // The levels opened below the top one: [{name, rows}].
@@ -24,6 +24,8 @@ Rectangle {
     readonly property bool inActions: stack.length > 0
     readonly property string levelName: inActions ? stack[stack.length - 1].name : qsTr("Windows")
     property string confirming: ""
+    // The group whose name is being typed, or null.
+    property var renaming: null
 
     signal run(var action)      // a window action (org.ticktock.Windows.RunAction)
     signal dismissed()
@@ -117,6 +119,10 @@ Rectangle {
     /// A new list from the KWin side; `opening` also says what the list is.
     function load(data, opening) {
         var before = !opening && rows[current] && rows[current].window ? rows[current].window.id : "";
+        if (renaming) {
+            renaming = null;
+            list.forceActiveFocus();
+        }
         payload = data;
         stack = [];
         rows = topRows();
@@ -174,8 +180,34 @@ Rectangle {
             say(qsTr("No actions available"));
             return false;
         }
-        push(qsTr("Actions for %1").arg(w.title || w.app), items);
+        push(qsTr("Actions for %1").arg(w.title || w.app), items.concat(renameItems(rows[at].group)));
         return true;
+    }
+
+    /// A group's one action: its name (the overview's click on it).
+    function renameItems(group) {
+        return group && group.nameKey ? [{ label: qsTr("Rename group %1").arg(group.name), rename: group }] : [];
+    }
+    function beginRename(group) {
+        renaming = group;
+        nameField.text = group.name;
+        nameField.selectAll();
+        nameField.forceActiveFocus();
+        say(qsTr("Type a new name for %1, then press Enter. Escape keeps the old one.").arg(group.name));
+    }
+    function endRename(keep) {
+        var group = renaming;
+        renaming = null;
+        list.forceActiveFocus();
+        while (inActions) {
+            back();
+        }
+        if (keep && nameField.text !== group.name) {
+            // Said first: running an action closes the list, which opens again
+            // with the new name.
+            say(nameField.text.trim() !== "" ? qsTr("Renamed to %1").arg(nameField.text) : qsTr("The automatic name is back"));
+            run({ type: "overview.rename", key: group.nameKey, name: nameField.text });
+        }
     }
 
     function activate() {
@@ -185,7 +217,9 @@ Rectangle {
         }
         if (row.kind === "item") {
             var it = row.item;
-            if (it.enabled === false) {
+            if (it.rename) {
+                beginRename(it.rename);
+            } else if (it.enabled === false) {
                 say(spoken(row));
             } else if (it.items && it.items.length > 0) {
                 push(it.label, it.items);
@@ -226,8 +260,15 @@ Rectangle {
             var row = rows[current];
             if (row && row.kind === "window") {
                 openActions(row.window.id);
+            } else if (row && row.kind === "group" && renameItems(row.group).length > 0) {
+                push(qsTr("Actions for %1").arg(row.group.name), renameItems(row.group));
             } else if (row && row.kind === "item" && row.item.items) {
                 activate();
+            }
+        } else if (k === Qt.Key_F2) {
+            var named = rows[current] ? rows[current].group : null;
+            if (named && named.nameKey) {
+                beginRename(named);
             }
         } else if (k === Qt.Key_Left || k === Qt.Key_Backspace) {
             if (inActions) {
@@ -253,9 +294,46 @@ Rectangle {
         Accessible.role: Accessible.PopupMenu
         Accessible.name: list.levelName
 
+        // A group's new name (Rename group, F2).
+        Rectangle {
+            id: naming
+            visible: list.renaming !== null
+            width: parent.width
+            height: visible ? nameField.implicitHeight + 20 : 0
+            radius: 4
+            color: list.colors.base
+            border.width: 2
+            border.color: list.colors.highlight
+            TextInput {
+                id: nameField
+                objectName: "nameField"
+                anchors.fill: parent
+                anchors.margins: 10
+                enabled: list.renaming !== null
+                font.pixelSize: 18
+                color: list.colors.text
+                selectionColor: list.colors.highlight
+                selectedTextColor: list.colors.highlightedText
+                Accessible.role: Accessible.EditableText
+                Accessible.name: list.renaming ? qsTr("New name for %1").arg(list.renaming.name) : ""
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        event.accepted = true;
+                        list.endRename(true);
+                    } else if (event.key === Qt.Key_Escape) {
+                        event.accepted = true;
+                        list.endRename(false);
+                    } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
+                        event.accepted = true; // the list waits
+                    }
+                }
+            }
+        }
+
         ListView {
             id: view
             anchors.fill: parent
+            anchors.topMargin: naming.height + (naming.visible ? 12 : 0)
             model: list.rows
             clip: true
             currentIndex: list.current

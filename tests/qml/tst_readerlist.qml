@@ -32,9 +32,9 @@ TestCase {
 
     function data_(extra) {
         var d = { mode: "overview", groupMode: "app", pending: "", selected: "", groups: [
-            { key: "app:alpha", kind: "app", name: "Alpha", windows: [
+            { key: "app:alpha", kind: "app", name: "Alpha", nameKey: "app:alpha", windows: [
                 { id: "{a}", title: "One", app: "Alpha", menu: menu }, { id: "{b}", title: "Two", app: "Alpha", menu: "" } ] },
-            { key: "window:{c}", kind: "single", name: "Three", windows: [ { id: "{c}", title: "Three", app: "Beta", menu: "" } ] }
+            { key: "window:{c}", kind: "single", name: "Three", nameKey: "", windows: [ { id: "{c}", title: "Three", app: "Beta", menu: "" } ] }
         ] };
         return Object.assign(d, extra || {});
     }
@@ -95,6 +95,41 @@ TestCase {
         list.key(Qt.Key_Return);
         compare(ran.signalArguments[0][0].type, "window.join-group");
         compare(ran.signalArguments[0][0].target, "app:alpha");
+    }
+
+    // A group's name: from its row's actions, a window's, or F2.
+    function test_renamingAGroup() {
+        list.current = 0;
+        list.key(Qt.Key_Right);
+        compare(lastSaid(), "Actions for Alpha. Rename group Alpha");
+        list.key(Qt.Key_Return);
+        var field = findChild(list, "nameField");
+        verify(field.activeFocus);
+        compare(field.selectedText, "Alpha");
+        compare(field.Accessible.name, "New name for Alpha");
+        field.text = "Thesis";
+        keyClick(Qt.Key_Return);
+        compare(ran.signalArguments[0][0], { type: "overview.rename", key: "app:alpha", name: "Thesis" });
+        compare(lastSaid(), "Renamed to Thesis");
+        compare(list.inActions, false);
+        verify(list.activeFocus);
+    }
+    function test_renamingCanBeLeft() {
+        list.aimWindow("{a}");
+        keyClick(Qt.Key_F2);
+        verify(findChild(list, "nameField").activeFocus);
+        keyClick(Qt.Key_X);
+        keyClick(Qt.Key_Escape);
+        compare(ran.count, 0);
+        compare(gone.count, 0); // Esc left the field, not the list
+        // A lone window's title is not a group's name.
+        list.aimWindow("{c}");
+        keyClick(Qt.Key_F2);
+        compare(list.renaming, null);
+        // A window's actions end with its group's name.
+        list.aimWindow("{a}");
+        list.key(Qt.Key_Space);
+        compare(list.rows[list.rows.length - 1].label, "Rename group Alpha");
     }
 
     function test_escapeGoesBackThenCloses() {

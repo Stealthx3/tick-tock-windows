@@ -260,6 +260,31 @@ function group(windows, mode) {
     return groups;
 }
 
+// The groups with the names they were given (`names`: name key -> name). An app
+// stack keeps its name by its app; a tile set or a layer by exactly its
+// windows, so the name is back when they are together again; a custom group is
+// its name. A lone window in Custom or Ungrouped shows its own title, which is
+// not a group's name: its nameKey is "".
+function withNames(groups, names) {
+    return groups.map(function (g) {
+        var key = g.kind === "single" ? (g.layer > 0 ? "tile-set:" + layerKey(g.windows) : "") : g.key;
+        return Object.assign({}, g, { nameKey: key, autoName: g.name, name: key && names[key] ? names[key] : g.name });
+    });
+}
+
+// `names` with the group's new name; an empty one brings the automatic name
+// back.
+function named(names, nameKey, name) {
+    var out = Object.assign({}, names);
+    name = name.trim();
+    if (name === "") {
+        delete out[nameKey];
+    } else {
+        out[nameKey] = name;
+    }
+    return out;
+}
+
 // The Alt+Tab order (rule 5.16): every window, most recent first, crossing
 // between groups.
 function deckOrder(windows) {
@@ -281,12 +306,14 @@ function groupOf(groups, id) {
 // its own when targetKey is "new". Returns the new custom-group map
 // (window id -> group name). `newName` names a group made here; PLACEHOLDER
 // default "New group" from the motion studies (ovgroup).
+var defaultGroupName = "New group";
+
 function regroup(customGroups, windowsById, id, targetKey, newName) {
     var out = {};
     for (var k in customGroups) {
         out[k] = customGroups[k];
     }
-    var name = newName || "New group";
+    var name = newName || defaultGroupName;
     if (targetKey === "new") {
         out[id] = uniqueName(out, name);
     } else if (targetKey.indexOf("custom:") === 0) {
@@ -302,10 +329,14 @@ function regroup(customGroups, windowsById, id, targetKey, newName) {
     return out;
 }
 
-// Renames a Custom-mode group; the new name is made unique. Returns the new map.
+// Renames a Custom-mode group; the new name is made unique. A blank one brings
+// back the name a new group gets. Returns the new map.
 function rename(customGroups, oldName, newName) {
     var name = newName.trim();
-    if (name === "" || name === oldName) {
+    if (name === "") {
+        name = defaultGroupName;
+    }
+    if (name === oldName) {
         return customGroups;
     }
     var others = {};
