@@ -13,6 +13,7 @@
 pragma Singleton
 
 import QtQuick
+import "grouping.js" as Grouping
 
 QtObject {
     id: look
@@ -38,13 +39,15 @@ QtObject {
     readonly property real glowRadius: tokens.glowRadius !== undefined ? tokens.glowRadius : 14
     readonly property real dropFrameRadius: tokens.dropFrameRadius !== undefined ? tokens.dropFrameRadius : 16
 
-    // A group's badge color: the same name, the same color.
+    // The badge of a group made by hand (`overview.handBadge`, themes#144; its
+    // glyph is drawn in `dim`). The fallback is for the Plasma colors, a theme
+    // without the key and an older themes module. PLACEHOLDER, as Ember's.
+    readonly property color handBadge: tokens.handBadge !== undefined ? tokens.handBadge : "#c79bff"
+
+    // An automatic group's badge color: the same name, the same color, but
+    // never the one the theme keeps for groups made by hand.
     function badge(name) {
-        var h = 0;
-        for (var i = 0; i < name.length; ++i) {
-            h = (h * 31 + name.charCodeAt(i)) % 65521;
-        }
-        return badges[h % badges.length];
+        return Grouping.badge(name, badges, tokens.handBadge);
     }
 
     // A token at another opacity.

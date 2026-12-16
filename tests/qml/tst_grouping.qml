@@ -243,6 +243,25 @@ TestCase {
         compare(keysOf("ungrouped"), ["", "", "", "", ""]); // a window's own title
     }
 
+    // The automatic badges leave the hand-made one's color to it.
+    function test_badgeColors() {
+        var ember = ["#6fa8ff", "#57c7a4", "#e58a5c", "#c79bff", "#f2c14e", "#ff8a8a"];
+        var names = [];
+        for (var i = 0; i < 60; ++i) {
+            names.push("App " + i);
+        }
+        var landed = names.filter(function (n) { return Grouping.badge(n, ember, undefined) === "#c79bff"; });
+        verify(landed.length > 0); // else this proves nothing
+        names.forEach(function (n) {
+            var before = Grouping.badge(n, ember, undefined);
+            var now = Grouping.badge(n, ember, Qt.color("#C79BFF")); // the theme hands out colors
+            compare(now, before === "#c79bff" ? "#f2c14e" : before, n);
+        });
+        // A theme's other colors are untouched, and one color is better than none.
+        names.forEach(function (n) { compare(Grouping.badge(n, ember, "#123456"), Grouping.badge(n, ember, undefined)); });
+        compare(Grouping.badge("App", ["#c79bff"], "#c79bff"), "#c79bff");
+    }
+
     function test_deckOrder() {
         compare(Grouping.deckOrder(sample()), ["b1", "a2", "a1", "c1", "c2"]);
     }
