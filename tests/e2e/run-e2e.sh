@@ -102,12 +102,13 @@ RC
 # windows (the Alt+Tab deck) get no GPU buffers and KWin aborts without it.
 # TICKTOCK_TEST_QUICK_BACKEND= (empty) runs KWin with Qt's default instead.
 QUICK_BACKEND="${TICKTOCK_TEST_QUICK_BACKEND-software}"
-# The case "screens" runs on two virtual outputs side by side; "scales" on
-# two 1920x1080 outputs that it sets to scale 1 and 1.25 (kscreen-doctor).
+# The case "screens" runs on two virtual outputs side by side; "scales" and
+# "crossing" on two 1920x1080 outputs that they set to scale 1 and 1.25
+# (kscreen-doctor).
 OUTPUTS=""; SIZE="--width 1280 --height 800"
 [ "$CASE" = screens ] && OUTPUTS="--output-count 2"
-[ "$CASE" = scales ] && OUTPUTS="--output-count 2" && SIZE="--width 1920 --height 1080"
-if [ "$CASE" = scales ] && ! command -v kscreen-doctor >/dev/null 2>&1; then
+TWO=""; case "$CASE" in scales|crossing) TWO=1; OUTPUTS="--output-count 2"; SIZE="--width 1920 --height 1080" ;; esac
+if [ -n "$TWO" ] && ! command -v kscreen-doctor >/dev/null 2>&1; then
     echo "skipped: no kscreen-doctor (sets the outputs' scales)"
     exit 77
 fi

@@ -927,6 +927,179 @@ def kscreen_outputs():
         return []
 
 
+def workstation_outputs():
+    """The two outputs as on the workstation: (scale 1 at 0,72; scale 1.25 at
+    1920,0), or (None, None)."""
+    outs = sorted(kscreen_outputs(), key=lambda o: o.get("name", ""))
+    names = [o.get("name") for o in outs]
+    info("outputs", json.dumps(names))
+    if not check("two-outputs", len(names) == 2, json.dumps(names)):
+        return None, None
+    plain, scaled = names
+    subprocess.run(["kscreen-doctor", "output.%s.position.0,72" % plain, "output.%s.scale.1.25" % scaled,
+                    "output.%s.position.1920,0" % scaled], stdout=APP_LOG, stderr=APP_LOG, timeout=20)
+    time.sleep(1)
+    got = {o.get("name"): o for o in kscreen_outputs()}
+    info("set", json.dumps({n: [o.get("scale"), o.get("pos")] for n, o in got.items()}))
+    check("scale-is-1.25", abs((got.get(scaled) or {}).get("scale", 0) - 1.25) < 0.01, json.dumps(got.get(scaled, {}).get("scale")))
+    return plain, scaled
+
+
+def case_crossing():
+    """Dragging a window to another screen (approved 2026-12-15), on the
+    workstation's layout: it moves there, keeps its group, and joins the stack
+    it lands on; a tiled window is untiled on the way; Ctrl+Z brings it back."""
+    plain, scaled = workstation_outputs()
+    if not scaled:
+        return
+    ids = setup(desktop_entries=True)
+    if not ids:
+        return
+    A1, A2, B = ids["Alpha one"], ids["Alpha two"], ids["Beta one"]
+    for w in (A1, A2, B):
+        run_action({"type": "window.to-screen", "window": w, "screen": plain})
+    time.sleep(0.8)
+
+    def views():
+        """Both screens' views, settled."""
+        time.sleep(1.6)
+        out = {}
+        for r in reports():
+            if r["event"] == "overview-view" and r["data"].get("screen"):
+                out[r["data"]["screen"]] = r["data"]
+        return out
+
+    def show(tab="app"):
+        if not overview_open():
+            dbus("ShowOverview", "string:timepiece")
+        v = views()
+        if v[plain]["mode"] != tab:
+            x, y = centre([t for t in v[plain]["modes"] if t["mode"] == tab][0]["rect"])
+            fake("move", x, y, "sleep", 100, "click", "left", "sleep", 300)
+            v = views()
+        return v
+
+    def card(view, wid):
+        """Where to grab a window: its middle or, at the back of a stack, the
+        title bar that peeks out."""
+        cell = cell_with(view, wid)
+        k = [k for k in cell["cards"] if k["window"] == wid][0]["painted"]
+        front = cell["windows"][0] == wid or cell.get("setFrame")
+        return (k[0] + k[2] // 2, k[1] + (k[3] // 2 if front else 7))
+
+    def has(view, wid):
+        return any(wid in c["windows"] for c in view["cells"])
+
+    def labels(m):
+        return [r["data"]["label"] for r in reports()[m:] if r["event"] == "drop-target" and r["data"]["label"]]
+
+    def ctrl_z():
+        fake("keydown", 29, "sleep", 60, "key", 44, "sleep", 60, "keyup", 29, "sleep", 900)
+
+    # Empty spots: left of the mode switch on each screen, under it.
+    there, here = (1980, 800), (60, 1080)
+
+    # Over empty space: it moves there, as large as it was.
+    was = by_id("0")[B]
+    v = show()
+    m = mark()
+    drag(card(v[plain], B), there, steps=14, picture="crossing")
+    now = wait(lambda: by_id("1")[B]["screen"] == scaled and by_id("1")[B], 3)
+    check("it-moves-to-the-other-screen", bool(now) and now["geometry"][2:] == was["geometry"][2:], json.dumps([was["geometry"], now and now["geometry"]]))
+    check("the-label-says-so", "Move to this screen" in labels(m), json.dumps(labels(m)))
+    v = views()
+    check("both-screens-follow", has(v[scaled], B) and not has(v[plain], B) and v[scaled]["note"].startswith("Beta one moved"), json.dumps(v[scaled]["note"]))
+    ctrl_z()
+    now = by_id("2")[B]
+    check("undo-brings-it-back", now["screen"] == plain and now["geometry"] == was["geometry"], json.dumps([was["geometry"], now["geometry"]]))
+    close_overview()
+
+    # Tiled: untiled on the way, back to its size; the one beside it stays.
+    # A half, a quarter, and one of KWin's custom tiles.
+    def tiled_move(name, make, tab="tile-sets"):
+        run_action({"type": "window.activate", "window": B})
+        time.sleep(0.3)
+        make()
+        time.sleep(0.7)
+        before = by_id("t")
+        v = show(tab)
+        m = mark()
+        drag(card(v[plain], B), there, steps=14, picture="crossing-" + name)
+        time.sleep(0.6)
+        now = by_id("u")
+        check(name + "-is-untiled-on-the-way", before[B]["tiled"] and now[B]["screen"] == scaled and not now[B]["tiled"] and now[B]["geometry"][2:] == was["geometry"][2:]
+              and "Move to this screen \u00b7 untile" in labels(m), json.dumps([before[B]["geometry"], now[B]["geometry"], now[B]["tiled"], labels(m)]))
+        check(name + "-leaves-its-neighbour", now[A1]["tiled"] == before[A1]["tiled"] and now[A1]["geometry"] == before[A1]["geometry"], json.dumps(now[A1]["geometry"]))
+        ctrl_z()
+        now = by_id("v")[B]
+        check(name + "-undone-is-tiled-again", now["screen"] == plain and now["tiled"] and now["geometry"] == before[B]["geometry"], json.dumps([before[B]["geometry"], now["geometry"], now["tiled"]]))
+        close_overview()
+
+    def tile(wid, side):
+        run_action({"type": "window.tile", "window": wid, "side": side})
+        time.sleep(0.5)
+    tiled_move("a-half", lambda: (tile(A1, "left"), tile(B, "right")))
+    tiled_move("a-quarter", lambda: tile(B, "top-right"))
+    tiled_move("a-custom-tile", lambda: run_action({"type": "probe.custom-tile", "window": B, "index": 1}))
+
+    # Maximized: it goes over as it is.
+    run_action({"type": "window.maximize", "window": B})
+    time.sleep(0.6)
+    v = show()
+    drag(card(v[plain], B), there, steps=14)
+    now = wait(lambda: by_id("m")[B]["screen"] == scaled and by_id("m")[B], 3)
+    time.sleep(0.4)
+    now = by_id("m")[B]
+    check("maximized-stays-maximized", now["screen"] == scaled and now["maximized"] and now["geometry"] == [1920, 0, 1536, 864], json.dumps(now["geometry"]))
+    close_overview()
+    run_action({"type": "window.maximize", "window": B})
+    time.sleep(0.5)
+
+    # Onto a stack over there: it moves and joins, Custom shows on both
+    # screens, and the keyboard is there for the name.
+    v = show()
+    check("beta-is-over-there", has(v[scaled], B), "")
+    m = mark()
+    drag(card(v[plain], A2), card(v[scaled], B), steps=14, picture="crossing-onto-a-stack")
+    time.sleep(0.6)
+    fake(*typed("trip"), "key", KEY["enter"], "sleep", 600)
+    v = views()
+    both = [c for c in v[scaled]["cells"] if sorted(c["windows"]) == sorted([A2, B])]
+    check("joins-the-stack-over-there", by_id("j")[A2]["screen"] == scaled and bool(both) and v[plain]["mode"] == v[scaled]["mode"] == "custom", json.dumps(labels(m)))
+    check("and-is-named-over-there", bool(both) and both[0]["name"] == "trip", json.dumps(both and both[0]["name"]))
+
+    # Back to empty space here: a custom group spans screens, with its count.
+    m = mark()
+    if both:
+        drag(card(v[scaled], B), here, steps=14)
+    v = views()
+    part = [(c["name"], c["note"]) for s in (plain, scaled) for c in v[s]["cells"] if c["name"] == "trip"]
+    check("a-custom-group-spans-screens", by_id("s")[B]["screen"] == plain and part == [("trip", "1 of 2"), ("trip", "1 of 2")], json.dumps(part))
+    # Onto its own group's other part: together again.
+    if len(part) == 2:
+        drag(card(v[plain], B), card(v[scaled], A2), steps=14)
+        v = views()
+    check("its-parts-meet-again", any(sorted(c["windows"]) == sorted([A2, B]) and c["note"] == "" for c in v[scaled]["cells"]), json.dumps([[c["name"], c["note"]] for c in v[scaled]["cells"]]))
+    # Esc over there: nothing happens.
+    p = card(v[scaled], B)
+    fake("move", *p, "sleep", 100, "down", "left", "sleep", 100, "move", p[0] - 60, p[1], "sleep", 60, "move", 1000, 600, "sleep", 150,
+         "key", KEY["esc"], "sleep", 200, "up", "left", "sleep", 400)
+    check("esc-cancels-over-there", by_id("x")[B]["screen"] == scaled and overview_open(), "")
+    # The screen it came from is unplugged: undo leaves it where it is, and
+    # KWin is well.
+    v = views()
+    drag(card(v[scaled], B), here, steps=14)
+    time.sleep(0.5)
+    moved = by_id("p")[B]["screen"]
+    subprocess.run(["kscreen-doctor", "output.%s.disable" % scaled], stdout=APP_LOG, stderr=APP_LOG, timeout=20)
+    time.sleep(1.5)
+    info("after unplugging", "open" if overview_open() else "closed", json.dumps([o.get("enabled") for o in kscreen_outputs()]))
+    ctrl_z()
+    now = by_id("q")
+    check("undo-after-its-screen-is-gone", moved == plain and B in now and now[B]["screen"] == plain, json.dumps(now.get(B, {}).get("screen")))
+    close_overview()
+
+
 def case_scales():
     """The workstation's layout (2026-12-13): an output at scale 1 at 0,72 and
     one at scale 1.25 at 1920,0. KWin gives a client on the 1.25 output a
@@ -935,18 +1108,9 @@ def case_scales():
     (jagged text, uneven slices). The overview and its window pie are drawn
     by KWin itself per output, at that output's scale; the screen-reader list
     is the one client surface, bound to its output before it is made."""
-    outs = sorted(kscreen_outputs(), key=lambda o: o.get("name", ""))
-    names = [o.get("name") for o in outs]
-    info("outputs", json.dumps(names))
-    if not check("two-outputs", len(names) == 2, json.dumps(names)):
+    plain, scaled = workstation_outputs()
+    if not scaled:
         return
-    plain, scaled = names
-    subprocess.run(["kscreen-doctor", "output.%s.position.0,72" % plain, "output.%s.scale.1.25" % scaled,
-                    "output.%s.position.1920,0" % scaled], stdout=APP_LOG, stderr=APP_LOG, timeout=20)
-    time.sleep(1)
-    got = {o.get("name"): o for o in kscreen_outputs()}
-    info("set", json.dumps({n: [o.get("scale"), o.get("pos")] for n, o in got.items()}))
-    check("scale-is-1.25", abs((got.get(scaled) or {}).get("scale", 0) - 1.25) < 0.01, json.dumps(got.get(scaled, {}).get("scale")))
     ids = setup()
     if not ids:
         return
