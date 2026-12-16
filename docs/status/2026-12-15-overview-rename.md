@@ -9,7 +9,13 @@ The second of four pull requests for the approved window-overview design (`docs/
 - **Screen-reader list:** Rename group, at the end of a group's or window's actions, or F2. It runs the new action `overview.rename`.
 - The hints no longer offer a drag in By app and Ungrouped (audit W-05); the next pull request adds that drag.
 
-Tested: `qml.grouping`, `qml.readerlist`, the new `e2e.rename`, and @@RESULTS@@
+Tested: `qml.grouping`, `qml.readerlist`, the new `e2e.rename`, `e2e.reader` (renaming through the list), and the whole suite:
+
+| Where | Plasma | Result |
+|---|---|---|
+| The Dell, in a slot | KWin 6.7.5 | 27 tests, 0 failed; `fallback` skipped, as always there |
+| The Ubuntu 26.04 image | 6.6 | 26 tests, 0 failed; `titlebar` and `reader` skipped |
+| The lab's Arch image | KWin 6.8.3 | 24 tests, 0 failed; the same two skipped |
 
 Next: grouping from any tab, pulling out and undo.
 
