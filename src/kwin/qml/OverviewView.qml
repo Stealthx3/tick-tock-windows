@@ -598,7 +598,7 @@ FocusScope {
             cells.push({ key: c.objectName, name: c.name, windows: c.windows.map(Actions.idOf),
                          rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)],
                          cards: ch.cards, setFrame: ch.setFrame, setAimed: ch.setAimed,
-                         layer: c.layerNumber, note: c.note, frame: ch.frame, nameRect: ch.nameRect });
+                         layer: c.layerNumber, note: c.note, frame: ch.frame, nameRect: ch.nameRect, badge: ch.badge });
         });
         var modes = [];
         for (var m = 0; m < modeRepeater.count; ++m) {
@@ -624,7 +624,7 @@ FocusScope {
                  aimed: aimedKey, note: note, undo: Shared.history.length,
                  drop: drop ? { key: drop.key, label: drop.label, out: !!drop.out, back: !!drop.back, move: !!drop.move } : null, welcoming: welcoming,
                  drag: drag ? [Math.round(drag.x), Math.round(drag.y), Math.round(dragged.thumbWidth), Math.round(dragged.thumbHeight)] : [],
-                 look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
+                 look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface), handBadge: String(Look.handBadge) } };
     }
     Timer {
         id: settle

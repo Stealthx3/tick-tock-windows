@@ -179,7 +179,7 @@ Item {
             }
         }
         return { cards: cards, setFrame: tiled ? globalRect(setFrameItem) : [], setAimed: setEdge.visible,
-                 frame: layerNumber > 0 ? globalRect(dashes) : [], hoverCard: hoverCard, nameRect: globalRect(nameText) };
+                 frame: layerNumber > 0 ? globalRect(dashes) : [], hoverCard: hoverCard, badge: badge.visible ? String(badge.color) : "", nameRect: globalRect(nameText) };
     }
     function globalRect(item) {
         var p = item.mapToGlobal(0, 0);
@@ -539,10 +539,9 @@ Item {
                         radius: 7
                         antialiasing: true
                         // A group made by hand has a badge of its own: two
-                        // windows, one on the other. PLACEHOLDER colour (the
-                        // approved mockup's), until the theme names one.
+                        // windows, one on the other.
                         readonly property bool byHand: stack.kind === "custom"
-                        color: !visible || stack.tiled ? "transparent" : byHand ? "#c79bff" : Look.badge(stack.name)
+                        color: !visible || stack.tiled ? "transparent" : byHand ? Look.handBadge : Look.badge(stack.name)
                         Item {
                             visible: badge.byHand
                             anchors.centerIn: parent

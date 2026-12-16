@@ -1728,6 +1728,23 @@ EMBER_ACCENT = "#ffb23f"  # tick-tock-themes' themes/ember
 BLUE_ACCENT = "#3fa9ff"  # a version 3 theme: Ember with a blue accent (theme-format.md)
 
 
+def themes_know(key):
+    """Whether the themes module in use reads a theme key: an older one ignores
+    it, and the overview keeps its fallback."""
+    folders = [p for p in os.environ.get("QML_IMPORT_PATH", "").split(":") if p]
+    for tool in ("qtpaths6", "qtpaths", "/usr/lib/qt6/bin/qtpaths"):
+        try:
+            folders.append(subprocess.run([tool, "--query", "QT_INSTALL_QML"], capture_output=True, text=True, timeout=5).stdout.strip())
+            break
+        except OSError:
+            pass
+    for f in folders:
+        d = os.path.join(f, "org", "ticktock", "themes")
+        if os.path.isdir(d):
+            return any(key.encode() in open(os.path.join(d, n), "rb").read() for n in os.listdir(d) if n.endswith(".so"))
+    return False
+
+
 def case_theme():
     """The overview's and the deck's colors come from the active theme and
     follow it (tick-tock-themes' ActiveTheme)."""
@@ -1743,7 +1760,7 @@ def case_theme():
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "theme.json"), "w") as f:
         json.dump({"format": "org.ticktock.theme", "version": 3, "id": "org.example.blue-ember",
-                   "name": "Blue Ember", "colors": {"accent": BLUE_ACCENT}}, f)
+                   "name": "Blue Ember", "colors": {"accent": BLUE_ACCENT}, "overview": {"handBadge": "#40e0d0"}}, f)
     m = mark()
     run_action({"type": "probe.theme", "tag": "blue", "source": folder})
     t = report_after("theme", m, lambda d: d.get("tag") == "blue")
@@ -1751,6 +1768,16 @@ def case_theme():
     opened, view = open_overview("timepiece")
     look = (view or {}).get("look", {})
     check("overview-follows-the-theme", look.get("accent") == BLUE_ACCENT, json.dumps(look))
+    close_overview()
+    # A group made by hand has the theme's own badge color (themes#144), or
+    # the fallback where the themes module does not know it.
+    known = themes_know("handBadge")
+    info("themes know handBadge:", known)
+    run_action({"type": "window.join-group", "window": ids["Beta one"], "target": "app:" + ALPHA})
+    time.sleep(0.5)
+    opened, view = open_overview("timepiece")
+    c = cell_with(view, ids["Beta one"]) if view else None
+    check("the-hand-made-badge-is-the-themes", c is not None and len(c["windows"]) == 3 and c["badge"] == ("#40e0d0" if known else "#c79bff"), json.dumps(c and [c["key"], c["badge"]]))
     close_overview()
     run_action({"type": "probe.theme", "source": ""})
     opened, view = open_overview("timepiece")

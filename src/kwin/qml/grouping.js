@@ -383,6 +383,23 @@ function rename(customGroups, oldName, newName) {
     return out;
 }
 
+// A name's color among `badges`. One equal to `kept` (the theme's color for
+// groups made by hand, or undefined) gives way to the next, so every other
+// name keeps its color.
+function badge(name, badges, kept) {
+    var h = 0;
+    for (var i = 0; i < name.length; ++i) {
+        h = (h * 31 + name.charCodeAt(i)) % 65521;
+    }
+    for (var step = 0; step < badges.length; ++step) {
+        var color = badges[(h + step) % badges.length];
+        if (kept === undefined || !Qt.colorEqual(color, kept)) {
+            return color;
+        }
+    }
+    return badges[h % badges.length]; // it is the only one there is
+}
+
 function uniqueName(map, name) {
     var used = {};
     for (var k in map) {
