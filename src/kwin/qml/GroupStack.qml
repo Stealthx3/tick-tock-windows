@@ -103,6 +103,9 @@ Item {
     property real moveProgress: 1
     readonly property bool moving: moveProgress < 1 && fromRect.width > 0
     property int nameFadeMs: 160
+    // Its windows are on their way here (Flight.qml): the cards are in place
+    // and take the pointer, but are not seen.
+    property bool away: false
     // The overview's own fade-in of every name when it opens.
     property real nameOpacity: 1
 
@@ -257,6 +260,7 @@ Item {
                     // One under the pointer peeks out a little more.
                     y: restY - (lifted ? stack.peek * 2.5 : pointed && !front && !stack.tiled ? 4 : 0)
                     z: front ? 100 : 50 - index
+                    opacity: stack.away ? 0 : 1
 
                     // Motion studies (alttab) and the decision log: 60 ms to
                     // rise and 60 ms to drop, overlapping by 40 ms (authored;

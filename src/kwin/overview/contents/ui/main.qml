@@ -25,6 +25,7 @@ KWin.SceneEffect {
         effect: KWin.SceneView.effect
         screen: KWin.SceneView.screen
         speed: effect.speed
+        still: effect.source === "alttab"
         onDone: effect.close()
         onWindowPieRequested: (window, position) => effect.windowPie(window, position, KWin.SceneView.screen)
         onPieEvent: (event, data) => reporter.send(event, data)
@@ -59,10 +60,27 @@ KWin.SceneEffect {
         });
     }
 
-    function close() {
+    property bool leaving: false
+    /// `now`: without the windows' flight back.
+    function close(now) {
         if (!visible) {
             return;
         }
+        var views = now === true ? [] : Object.keys(TT.Shared.views).map(name => TT.Shared.views[name]);
+        if (leaving && views.length > 0) {
+            return; // on its way
+        }
+        if (views.length > 0) {
+            leaving = true;
+            var left = views.length;
+            views.forEach(v => v.leave(() => {
+                if (--left === 0) {
+                    effect.close(true);
+                }
+            }));
+            return;
+        }
+        leaving = false;
         visible = false;
         TT.Shared.forget();
         TT.Shared.endGroupWithMode(); // a Group with… left unpicked, and its Custom mode
@@ -101,7 +119,7 @@ KWin.SceneEffect {
                 TT.Shared.flipPieOpen = false;
                 effect.open("alttab");
             } else if (!TT.Shared.flipPieOpen) {
-                effect.close();
+                effect.close(true);
             }
         }
     }

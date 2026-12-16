@@ -36,6 +36,7 @@ GroupStack {
     speed: overview.speed
     nameFadeMs: overview.nameFadeMs
     nameOpacity: overview.openFade
+    away: overview.flying
     Component.onCompleted: moveFrom(overview.fromRectOf(windows), overview.moveMs)
     dropTarget: overview.dropKey === group.key
     dropText: overview.dropLabel
