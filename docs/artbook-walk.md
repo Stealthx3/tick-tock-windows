@@ -48,6 +48,18 @@ No decision since 12-06 answers an open row (Decisions-answered, Decisions-pendi
 | `tile-desk`: name and edge marks | still differ | Need a KWin effect; the amber preview stays the theme's (decided 2026-12-04). |
 | Motion: Alt+Tab opens the overview (240 ms); ungrouped deal-out in one row | still differ | Unchanged. |
 
+## The approved overview design (2026-12-15)
+
+Rows settled by the maintainer's decisions of 2026-12-15 (`docs/decisions.md`). The artbook edits they need are listed in the design note's "Artbook edits needed"; the plates still show the earlier design.
+
+| Row | Result |
+|---|---|
+| `wov-group`: rename by double-click, plate says click | fixed: one click, in place, in every tab |
+| `wov-group`: groups made only in Custom | decided: from any tab, and the overview goes to Custom |
+| `wov-tray`: tile sets | decided: the Tile sets tab shows the workspace's layers, numbered |
+| `wov-group`: badge of a hand-made group | added: not in the plate; placeholder colour |
+| Rule 5.14: title bars peek out above the front window | fixed for stacks of windows of different shapes |
+
 ## Motion (timings authored; Standard plays them doubled)
 
 | Motion | Study | Built |
