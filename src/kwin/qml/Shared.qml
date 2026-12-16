@@ -19,6 +19,9 @@ QtObject {
     property string groupMode: Grouping.defaultMode
     // Custom mode: window id -> group name.
     property var customGroups: ({})
+    // Names given to app stacks, tile sets and layers (grouping.js,
+    // withNames()); a custom group is its name. Until logout, as the groups.
+    property var names: ({})
     // Group with…: the window (id) waiting for the group it joins; the next
     // group picked in the overview is the target. Set from the overview's own
     // window pie or, through the KWin script, from the title bar's.
@@ -83,7 +86,7 @@ QtObject {
             mode: flipping ? "flip" : "overview",
             selected: flipping ? flipSelected : (KWin.Workspace.activeWindow ? Actions.idOf(KWin.Workspace.activeWindow) : ""),
             groups: groups(ws, groupMode, flipping ? flipRank : undefined).map(function (g) {
-                return { key: g.key, kind: g.kind, name: g.name, windows: g.windows.map(function (id) {
+                return { key: g.key, kind: g.kind, name: g.name, nameKey: g.nameKey, windows: g.windows.map(function (id) {
                     var w = byId[id];
                     return { id: id, title: w.caption, app: appName(w), menu: menus ? menus.document(pieState(w)) : "" };
                 }) };
@@ -323,7 +326,7 @@ QtObject {
     }
 
     function groups(windows, mode, rank) {
-        return Grouping.group(windows.map(function (w) { return describe(w, rank); }), mode || groupMode);
+        return Grouping.withNames(Grouping.group(windows.map(function (w) { return describe(w, rank); }), mode || groupMode), names);
     }
 
     function regroup(id, targetKey, windows) {
@@ -332,8 +335,14 @@ QtObject {
         customGroups = Grouping.regroup(customGroups, byId, id, targetKey);
     }
 
-    function rename(oldName, newName) {
-        customGroups = Grouping.rename(customGroups, oldName, newName);
+    // Renames a group by its nameKey (grouping.js). A blank name brings the
+    // automatic one back.
+    function rename(nameKey, newName) {
+        if (nameKey.indexOf("custom:") === 0) {
+            customGroups = Grouping.rename(customGroups, nameKey.substring(7), newName);
+        } else if (nameKey !== "") {
+            names = Grouping.named(names, nameKey, newName);
+        }
     }
 
     function ungroup(id) {

@@ -144,7 +144,14 @@ Item {
 
     signal clicked(var window, int button)
     signal pressAndHold(var window)
-    signal labelDoubleClicked()
+    // The name (GroupName.qml).
+    property bool renameable: false
+    property bool editing: false
+    property string draft: name
+    signal rename()
+    signal nameTyped(string text)
+    signal nameKept(string text)
+    signal nameCanceled()
 
     // For the reports: each card's window as drawn, its amber edge and its
     // raised title bar, in global coordinates ([] when not shown), and a tile
@@ -158,7 +165,7 @@ Item {
             }
         }
         return { cards: cards, setFrame: tiled ? globalRect(setFrameItem) : [], setAimed: setEdge.visible,
-                 frame: layerNumber > 0 ? globalRect(dashes) : [] };
+                 frame: layerNumber > 0 ? globalRect(dashes) : [], nameRect: globalRect(nameText) };
     }
     function globalRect(item) {
         var p = item.mapToGlobal(0, 0);
@@ -509,16 +516,25 @@ Item {
                             text: stack.name.charAt(0).toUpperCase()
                         }
                     }
-                    Text {
+                    GroupName {
                         id: nameText
                         // At least 60 px of name before the chip gets room.
-                        width: Math.max(Math.min(implicitWidth, 60),
-                                        Math.min(implicitWidth, stack.width - (chip.visible ? chip.width + labelRow.spacing : 0) - (badge.visible ? badge.width + labelRow.spacing : 0)))
-                        elide: Text.ElideRight
-                        font.pixelSize: 15
-                        font.weight: Font.DemiBold
+                        available: Math.max(60, stack.width - (chip.visible ? chip.width + labelRow.spacing : 0) - (badge.visible ? badge.width + labelRow.spacing : 0))
                         color: stack.aimed ? stack.amber : Look.label
                         text: stack.name
+                        renameable: stack.renameable
+                        editing: stack.editing
+                        draft: stack.draft
+                        onClicked: {
+                            if (stack.renameable) {
+                                stack.rename();
+                            } else if (stack.windows.length > 0) {
+                                stack.clicked(stack.windows[0], Qt.LeftButton);
+                            }
+                        }
+                        onTyped: text => stack.nameTyped(text)
+                        onKept: text => stack.nameKept(text)
+                        onCanceled: stack.nameCanceled()
                     }
                     Rectangle {
                         id: chip
@@ -539,10 +555,6 @@ Item {
                                 : (stack.tiled ? "tile set \u00B7 " : "") + stack.windows.length + " windows"
                         }
                     }
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    onDoubleClicked: stack.labelDoubleClicked()
                 }
             }
         }

@@ -124,7 +124,11 @@ FocusScope {
     property string dragFrom: ""
     property point dragPos: Qt.point(0, 0)
     property string dropKey: ""      // a group's key, "new", or ""
-    property string renaming: ""     // the custom group whose name is being edited
+    // The group whose name is being edited, by its nameKey (grouping.js), and
+    // what was typed so far.
+    property string renaming: ""
+    property string renameDraft: ""
+    readonly property var renamingGroup: groups.filter(function (g) { return renaming !== "" && g.nameKey === renaming; })[0] || null
 
     function groupKeyAt(pos) {
         if (newSlot.visible && newSlot.contains(newSlot.mapFromItem(view, pos.x, pos.y))) {
@@ -166,17 +170,41 @@ FocusScope {
         pieEvent("regrouped", { window: id, target: target, group: name });
         // A group made here has its name ready to edit (plate wov-group).
         if (target === "new" || target.indexOf("window:") === 0) {
-            renaming = name;
+            renameDraft = name;
+            renamingIsNew = true;
+            renameOld = name;
+            renaming = "custom:" + name;
         }
+    }
+    function beginRename(group) {
+        if (!group || group.nameKey === "" || Shared.flipping || pieLayer.pieOpen) {
+            return;
+        }
+        renameDraft = group.name;
+        renamingIsNew = false;
+        renameAuto = group.kind === "custom" ? Grouping.defaultGroupName : group.autoName;
+        renaming = group.nameKey;
     }
     function finishRename(text) {
         if (renaming !== "") {
-            var from = renaming;
+            var key = renaming;
+            var was = renamingGroup ? renamingGroup.name : "";
             renaming = "";
-            Shared.rename(from, text);
-            pieEvent("renamed", { from: from, to: text });
+            if (text !== was) {
+                Shared.rename(key, text);
+            }
+            pieEvent("renamed", { key: key, from: was, to: text });
         }
         Qt.callLater(view.forceActiveFocus);
+    }
+    function cancelRename() {
+        renaming = "";
+        Qt.callLater(view.forceActiveFocus);
+    }
+    // F2: the aimed stack's name, or in a spread the spread group's.
+    function renameAimed() {
+        var key = spreadKey !== "" ? spreadKey : aimedCell() ? aimedCell().key.substring(6) : "";
+        beginRename(groups.filter(function (g) { return g.key === key; })[0] || null);
     }
 
     function openWindowPie(window, position) {
@@ -425,7 +453,7 @@ FocusScope {
             cells.push({ key: c.objectName, name: c.name, windows: c.windows.map(Actions.idOf),
                          rect: [Math.round(p.x), Math.round(p.y), Math.round(c.width), Math.round(c.height)],
                          cards: ch.cards, setFrame: ch.setFrame, setAimed: ch.setAimed,
-                         layer: c.layerNumber, note: c.note, frame: ch.frame });
+                         layer: c.layerNumber, note: c.note, frame: ch.frame, nameRect: ch.nameRect });
         });
         var modes = [];
         for (var m = 0; m < modeRepeater.count; ++m) {
@@ -441,11 +469,13 @@ FocusScope {
         return { screen: screen ? screen.name : "", dpr: Screen.devicePixelRatio,
                  screenRect: screen && screen.geometry ? [screen.geometry.x, screen.geometry.y, screen.geometry.width, screen.geometry.height] : [],
                  mode: Shared.groupMode, spread: spreadKey, speed: speed, flipping: Shared.flipping, raised: Shared.flipping ? Shared.flipSelected : "",
-                 groups: groups.length, cells: cells, modes: modes,
+                 groups: groups.length, cells: cells, modes: modes, filter: filterText,
                  newSlot: newSlot.visible ? [Math.round(slot.x), Math.round(slot.y), Math.round(newSlot.width), Math.round(newSlot.height)] : [],
+                 spreadName: spreadKey !== "" ? [Math.round(spreadName.mapToGlobal(0, 0).x), Math.round(spreadName.mapToGlobal(0, 0).y), Math.round(spreadName.width), Math.round(spreadName.height)] : [],
                  renaming: renaming, pendingGroupWith: Shared.pendingGroupWith,
                  hint: hintText.text, otherGroupsHeading: otherGroupsHeading.visible,
-                 selection: [String(nameInput.selectionColor), String(nameInput.selectedTextColor)],
+                 selection: activeField() ? [String(activeField().selectionColor), String(activeField().selectedTextColor)] : [],
+                 nameField: activeField() ? [Math.round(activeField().mapToGlobal(0, 0).x), Math.round(activeField().mapToGlobal(0, 0).y), Math.round(activeField().width), Math.round(activeField().height)] : [],
                  aimed: aimedKey,
                  drag: drag ? [Math.round(drag.x), Math.round(drag.y), Math.round(dragged.thumbWidth), Math.round(dragged.thumbHeight)] : [],
                  look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
@@ -499,6 +529,7 @@ FocusScope {
         function onGroupModeChanged() { view.refresh(); }
         function onAppNamesChanged() { view.refresh(); }
         function onCustomGroupsChanged() { view.refresh(); }
+        function onNamesChanged() { view.refresh(); }
 
         // Alt+Tab inside the overview (rules 5.15 to 5.17): the TabBox
         // package (src/kwin/deck) holds the keys and the pointer while Alt is
@@ -595,6 +626,8 @@ FocusScope {
             if (!event.isAutoRepeat) {
                 enterPressed = true;
             }
+        } else if (event.key === Qt.Key_F2) {
+            renameAimed();
         } else if (event.key === Qt.Key_Backspace) {
             filterText = filterText.slice(0, -1);
         } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
@@ -814,12 +847,20 @@ FocusScope {
             Text { id: backText; anchors.centerIn: parent; color: Look.label; font.bold: true; text: "\u2039 All groups" }
             MouseArea { anchors.fill: parent; onClicked: view.setSpread("") }
         }
-        Text {
+        GroupName {
+            id: spreadName
             anchors.verticalCenter: parent.verticalCenter
-            color: Look.label
-            font.pixelSize: 20
-            font.bold: true
+            pixelSize: 20
+            weight: Font.Bold
+            available: view.width * 0.4
             text: view.spreadGroup ? view.spreadGroup.name : ""
+            renameable: !!view.spreadGroup && view.spreadGroup.nameKey !== ""
+            editing: renameable && view.renaming === view.spreadGroup.nameKey
+            draft: view.renameDraft
+            onClicked: view.beginRename(view.spreadGroup)
+            onTyped: text => view.renameDraft = text
+            onKept: text => view.finishRename(text)
+            onCanceled: view.cancelRename()
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
@@ -860,11 +901,13 @@ FocusScope {
             font.pixelSize: 12
             // PLACEHOLDER wording for the pie's line.
             text: pieLayer.pieOpen ? "Pick an action \u00B7 Esc closes the pie"
+                : view.renaming !== "" ? "Type a name \u00B7 Enter keeps it \u00B7 " + (view.renamingIsNew ? "Esc keeps \u201C" + view.renameOld + "\u201D" : "Esc keeps the old one \u00B7 empty brings \u201C" + view.renameAuto + "\u201D back")
                 : Shared.flipping ? "Release Alt to switch to the raised window"
                 : view.spreadKey !== "" ? "Click a window to switch \u00B7 right-click or press and hold for its pie"
-                : view.customMode ? "Drop a window on a group to join it \u00B7 on another window to start a group \u00B7 double-click a group name to rename it"
-                : Shared.groupMode === "tile-sets" ? "Click a layer to bring it to the top \u00B7 Esc closes"
-                : "Click a group to spread it \u00B7 drag a window onto another to group \u00B7 Esc closes"
+                : view.customMode ? "Drop a window on a group to join it \u00B7 on another window to start a group \u00B7 click a name to rename it"
+                : Shared.groupMode === "tile-sets" ? "Click a layer to bring it to the top \u00B7 click a name to rename it \u00B7 Esc closes"
+                : Shared.groupMode === "ungrouped" ? "Click a window to switch \u00B7 Esc closes"
+                : "Click a group to spread it \u00B7 click a name to rename it \u00B7 Esc closes"
         }
     }
 
@@ -938,6 +981,13 @@ FocusScope {
                 windows: view.groupWindows(modelData)
                 name: modelData.name
                 kind: modelData.kind
+                renameable: modelData.nameKey !== ""
+                editing: view.renaming !== "" && view.renaming === modelData.nameKey
+                draft: view.renameDraft
+                onRename: view.beginRename(modelData)
+                onNameTyped: text => view.renameDraft = text
+                onNameKept: text => view.finishRename(text)
+                onNameCanceled: view.cancelRename()
                 speed: view.speed
                 origin: Qt.point(shrunkRow.x + x, shrunkRow.y + y)
                 nameFadeMs: view.nameFadeMs
@@ -1001,56 +1051,32 @@ FocusScope {
         }
     }
 
-    // Naming a group (plate wov-group: "Group names can be renamed").
-    // PLACEHOLDER look: a plate under the mode switch.
-    Rectangle {
-        visible: view.renaming !== ""
+    // While a name is being edited, a press anywhere else keeps it, and does
+    // nothing more.
+    MouseArea {
+        anchors.fill: parent
         z: 950
-        anchors.top: parent.top
-        anchors.topMargin: 60
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: 320
-        height: 40
-        radius: 20
-        antialiasing: true
-        color: Look.alpha(Look.surface, 0.92)
-        border.color: view.amber
-        TextInput {
-            id: nameInput
-            anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 16
-            verticalAlignment: TextInput.AlignVCenter
-            color: Look.label
-            // The theme's selection, not Qt's default (LW-25).
-            selectionColor: view.amber
-            selectedTextColor: Look.onAccent
-            selectByMouse: true
-            // Only while naming: a hidden field must not keep the keyboard.
-            enabled: view.renaming !== ""
-            // Consumed here, so Enter does not also pick the aimed group.
-            Keys.onPressed: event => {
-                if (view.renaming === "") {
-                    return;
-                }
-                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                    view.finishRename(text);
-                    event.accepted = true;
-                } else if (event.key === Qt.Key_Escape) {
-                    view.finishRename(view.renaming);
-                    event.accepted = true;
-                }
+        enabled: view.renaming !== ""
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: mouse => {
+            var field = view.activeField();
+            if (field && field.contains(field.mapFromItem(view, mouse.x, mouse.y))) {
+                mouse.accepted = false; // the field's own
+            } else {
+                view.finishRename(view.renameDraft);
             }
         }
     }
-    onRenamingChanged: {
-        settle.restart();
-        if (renaming !== "") {
-            nameInput.text = renaming;
-            nameInput.selectAll();
-            nameInput.forceActiveFocus();
-        }
+    // The name field in use: the focused one (GroupName.qml).
+    function activeField() {
+        var f = view.Window.window ? view.Window.window.activeFocusItem : null;
+        return f && f.selectedText !== undefined ? f : null;
     }
+    // For the hint: what Esc and an empty field bring back.
+    property string renameOld: ""
+    property string renameAuto: ""
+    property bool renamingIsNew: false
+    onRenamingChanged: settle.restart()
 
     // The window pie, over everything else in the overview (rule 5.18).
     WindowPieLayer {

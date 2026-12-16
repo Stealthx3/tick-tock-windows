@@ -5,6 +5,7 @@ singleton Shared 0.1 Shared.qml
 singleton Look 0.1 Look.qml
 Reporter 0.1 Reporter.qml
 GroupStack 0.1 GroupStack.qml
+GroupName 0.1 GroupName.qml
 OverviewView 0.1 OverviewView.qml
 WindowPieLayer 0.1 WindowPieLayer.qml
 Actions 0.1 actions.js

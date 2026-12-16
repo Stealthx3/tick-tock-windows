@@ -73,6 +73,14 @@ Item {
                 showOverview.call();
                 continue;
             }
+            if (a.type === "overview.rename") {
+                // From the screen-reader list: a group's new name.
+                TT.Shared.rename(String(a.key || ""), String(a.name || ""));
+                reporter.send("renamed", { key: a.key, to: a.name });
+                showOverview.arguments = ["reader-mode"];
+                showOverview.call();
+                continue;
+            }
             if (a.type === "window.join-group") {
                 TT.Shared.pendingGroupWith = "";
                 TT.Shared.regroup(a.window, a.target, TT.Shared.shownWindows(null, null));

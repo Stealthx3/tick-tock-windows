@@ -17,6 +17,13 @@ GroupStack {
     objectName: "group:" + group.key
     windows: overview.groupWindows(group)
     name: group.name
+    renameable: group.nameKey !== "" && !Shared.flipping
+    editing: overview.renaming !== "" && overview.renaming === group.nameKey
+    draft: overview.renameDraft
+    onRename: overview.beginRename(group)
+    onNameTyped: text => overview.renameDraft = text
+    onNameKept: text => overview.finishRename(text)
+    onNameCanceled: overview.cancelRename()
     kind: group.kind
     layerNumber: group.layer || 0
     note: group.note || ""
@@ -43,7 +50,6 @@ GroupStack {
         }
     }
     onPressAndHold: window => overview.openWindowPie(window, mapToItem(overview, width / 2, height / 2))
-    onLabelDoubleClicked: if (group.kind === "custom") overview.renaming = group.name
     HoverHandler {
         onPointChanged: if (hovered) cell.overview.hoverAim(cell.objectName, point.scenePosition)
     }

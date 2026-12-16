@@ -164,7 +164,37 @@ TestCase {
         var r = Grouping.rename(g, "New group", "Research");
         compare(r, { a1: "Research", b1: "Research", c1: "Work" });
         compare(Grouping.rename(r, "Research", "Work").a1, "Work 2"); // names stay unique
-        compare(Grouping.rename(r, "Research", "  "), r); // blank keeps the name
+        compare(Grouping.rename(r, "Research", "  ").a1, "New group"); // blank: the automatic name
+        compare(Grouping.rename(r, "Research", "Research"), r);
+    }
+
+    // Names given to app stacks, tile sets and layers (2026-12-15).
+    function test_names() {
+        var ws = sample();
+        var names = Grouping.named({}, "app:A", "Thesis");
+        names = Grouping.named(names, "tile-set:c1+c2", " Docs and build ");
+        function shown(mode) {
+            return Grouping.withNames(Grouping.group(ws, mode), names).map(function (g) { return g.name; });
+        }
+        compare(shown("app"), ["B", "Thesis", "Docs and build"]);
+        compare(shown("tile-sets"), ["b1", "a2", "a1", "Docs and build"]);
+        compare(shown("ungrouped"), ["b1", "a2", "a1", "c1", "c2"]);
+        // A set's name belongs to exactly its windows, and comes back.
+        ws[4].minimized = true;
+        compare(shown("app"), ["B", "Thesis", "C"]);
+        ws[4].minimized = false;
+        compare(shown("app"), ["B", "Thesis", "Docs and build"]);
+        // Blank: the automatic name.
+        names = Grouping.named(names, "app:A", "");
+        compare(shown("app"), ["B", "A", "Docs and build"]);
+    }
+    function test_whichNamesCanChange() {
+        function keysOf(mode) {
+            return Grouping.withNames(Grouping.group(sample(), mode), {}).map(function (g) { return g.nameKey; });
+        }
+        compare(keysOf("app"), ["app:B", "app:A", "tile-set:c1+c2"]);
+        compare(keysOf("tile-sets"), ["tile-set:b1", "tile-set:a2", "tile-set:a1", "tile-set:c1+c2"]);
+        compare(keysOf("ungrouped"), ["", "", "", "", ""]); // a window's own title
     }
 
     function test_deckOrder() {

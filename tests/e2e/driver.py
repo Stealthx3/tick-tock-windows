@@ -1011,6 +1011,116 @@ def choose_tab(view, mode):
     return report_after("overview-view", m, lambda d: d.get("mode") == mode and d.get("screen") == view["screen"])
 
 
+def typed(text):
+    return sum([["key", LETTER[c], "sleep", 40] for c in text], [])
+
+
+def case_rename():
+    """One click on a group's name edits it in place, wherever it shows
+    (approved 2026-12-15): app stacks, tile sets, layers and a spread's
+    heading; Enter or a click elsewhere keeps it, Esc the old one, and an
+    empty field brings the automatic name back."""
+    ids = setup(desktop_entries=True)
+    if not ids:
+        return
+    A = [ids["Alpha one"], ids["Alpha two"]]
+
+    def name_of(view, wid):
+        c = cell_with(view, wid) if view else None
+        return c["name"] if c else None
+
+    def click_name(rect):
+        m = mark()
+        fake("move", rect[0] + 4, rect[1] + rect[3] // 2 + 1, "sleep", 60, "move", rect[0] + 10, rect[1] + rect[3] // 2, "sleep", 150, "click", "left", "sleep", 300)
+        return report_after("overview-view", m, lambda d: d.get("renaming") and len(d.get("nameField", [])) == 4, secs=3)
+
+    def settled(m, pred=lambda d: True):
+        return report_after("overview-view", m, lambda d: not d.get("renaming") and len(d.get("cells", [])) > 0 and pred(d), secs=4)
+
+    opened, view = open_overview("timepiece")
+    view = report_after("overview-view", 0, lambda d: name_of(d, A[0]) == "Alpha", secs=4) or view
+    rect = cell_with(view, A[0])["nameRect"]
+    ed = click_name(rect)
+    check("a-click-edits-the-name", ed is not None and ed["renaming"] == "app:" + ALPHA, json.dumps(ed and [ed["renaming"], ed["nameField"]]))
+    if not ed:
+        return
+    f = ed["nameField"]
+    check("the-field-is-in-place", abs(f[0] - rect[0]) < 30 and abs(f[1] - rect[1]) < 12, json.dumps([f, rect]))
+    shot("rename")
+    check("the-hint-names-the-automatic-name", "\u201cAlpha\u201d back" in ed["hint"], ed["hint"])
+    m = mark()
+    fake(*typed("work"), "key", 108, "sleep", 60, "key", KEY["enter"], "sleep", 500)  # Down stays in the field
+    view = settled(m, lambda d: name_of(d, A[0]) == "work")
+    check("enter-keeps-it", view is not None and overview_open() and name_of(view, ids["Beta one"]) == "Beta", json.dumps(name_of(view, A[0])))
+    check("typing-a-name-filters-nothing", view is not None and view.get("filter", "") == "", json.dumps(view and view.get("filter")))
+
+    # F2 on the aimed stack; Esc keeps the old name and the overview open.
+    fake("key", 106, "sleep", 150, "key", 105, "sleep", 150)
+    view = report_after("overview-view", 0) or view
+    time.sleep(1)
+    m = mark()
+    fake("key", 60, "sleep", 300)
+    ed = report_after("overview-view", m, lambda d: d.get("renaming"), secs=3)
+    m = mark()
+    fake(*typed("x"), "key", KEY["esc"], "sleep", 400)
+    view = settled(m)
+    check("f2-edits-esc-keeps-the-old-name", ed is not None and view is not None and overview_open() and sorted(c["name"] for c in view["cells"]) == ["Beta", "work"],
+          json.dumps([ed and ed["renaming"], view and [c["name"] for c in view["cells"]]]))
+
+    # A click elsewhere keeps the name, and does nothing more.
+    ed = click_name(cell_with(view, ids["Beta one"])["nameRect"])
+    m = mark()
+    fake(*typed("docs"), "move", 20, 400, "sleep", 60, "click", "left", "sleep", 500)
+    view = settled(m, lambda d: name_of(d, ids["Beta one"]) == "docs")
+    check("a-click-elsewhere-keeps-it", view is not None and overview_open(), json.dumps(view and [c["name"] for c in view["cells"]]))
+    if not view:
+        return
+
+    # A spread's heading, and an empty field: the automatic name is back.
+    m = mark()
+    x, y = centre(cell_with(view, A[0])["rect"])
+    fake("move", x, y, "sleep", 100, "click", "left", "sleep", 400)
+    view = report_after("overview-view", m, lambda d: len(d.get("spreadName", [])) == 4)
+    ed = click_name(view["spreadName"]) if view else None
+    check("a-spreads-heading-too", ed is not None and ed["renaming"] == "app:" + ALPHA, json.dumps(ed and ed["renaming"]))
+    m = mark()
+    fake("key", 14, "sleep", 60, "key", KEY["enter"], "sleep", 400)
+    settled(m)
+    m = mark()
+    fake("key", KEY["esc"], "sleep", 500)  # out of the spread
+    view = settled(m, lambda d: d.get("spread") == "")
+    check("empty-brings-the-automatic-name-back", name_of(view, A[0]) == "Alpha", json.dumps(view and [c["name"] for c in view["cells"]]))
+    close_overview()
+
+    # A tile set's name belongs to exactly its windows.
+    for t, side in (("Alpha one", "left"), ("Beta one", "right")):
+        run_action({"type": "window.tile", "window": ids[t], "side": side})
+        time.sleep(0.5)
+    opened, view = open_overview("timepiece")
+    view = choose_tab(view, "tile-sets")
+    ed = click_name(cell_with(view, ids["Beta one"])["nameRect"])
+    m = mark()
+    fake(*typed("trip"), "key", KEY["enter"], "sleep", 500)
+    view = settled(m, lambda d: name_of(d, ids["Beta one"]) == "trip")
+    check("a-tile-set-too", view is not None and len(cell_with(view, ids["Beta one"])["windows"]) == 2, "")
+    close_overview()
+    run_action({"type": "window.minimize", "window": ids["Beta one"]})
+    time.sleep(0.4)
+    opened, view = open_overview("timepiece")
+    apart = [c["name"] for c in view["cells"]]
+    close_overview()
+    run_action({"type": "window.activate", "window": ids["Beta one"]})
+    time.sleep(0.4)
+    opened, view = open_overview("timepiece")
+    check("its-name-is-back-with-its-windows", "trip" not in apart and name_of(view, ids["Beta one"]) == "trip", json.dumps([apart, [c["name"] for c in view["cells"]]]))
+
+    # A lone window's title is the window's: a click on it picks the window.
+    view = choose_tab(view, "ungrouped")
+    r = cell_with(view, ids["Alpha two"])["nameRect"]
+    fake("move", r[0] + 8, r[1] + r[3] // 2, "sleep", 150, "click", "left", "sleep", 700)
+    check("a-window-title-picks-the-window", not overview_open() and active_title() == "Alpha two", active_title())
+
+
 def case_layers():
     """The Tile sets tab shows the workspace's layers, top first (approved
     2026-12-15): tiled windows seen together share one, a covered one lies
@@ -1361,7 +1471,7 @@ def drag(frm, to, steps=6):
     fake(*batch)
 
 
-LETTER = {"w": 17, "o": 24, "r": 19, "k": 37}
+LETTER = {"w": 17, "o": 24, "r": 19, "k": 37, "d": 32, "c": 46, "s": 31, "t": 20, "i": 23, "p": 25, "x": 45}
 
 
 def case_live():
@@ -1431,7 +1541,7 @@ def case_custom():
     d = report_after("regrouped", m)
     check("drop-on-a-window-starts-a-group", d is not None and d["target"] == "window:" + ids["Beta one"], json.dumps(d))
     view = report_after("overview-view", m, lambda d: d.get("renaming") != "", secs=2)
-    check("new-group-name-ready-to-edit", view is not None and view["renaming"] == "New group", json.dumps(view)[:200])
+    check("new-group-name-ready-to-edit", view is not None and view["renaming"] == "custom:New group", json.dumps(view)[:200])
     # LW-25: the name's selection in the theme's colours.
     check("name-selection-in-the-theme", view is not None and view.get("selection", [""])[0] == view["look"]["accent"],
           json.dumps(view and [view.get("selection"), view["look"]]))
@@ -2134,6 +2244,22 @@ def case_reader():
     m = mark()
     fake("key", KEY["esc"], "sleep", 400)
     check("esc-closes", report_after("overview-closed", m) is not None, "")
+
+    # F2 renames the aimed window's group; the list comes back with the name.
+    m = mark()
+    dbus("ShowOverview", "string:home")
+    said(m, "Window overview")
+    time.sleep(0.5)
+    m = mark()
+    fake("key", 60, "sleep", 300)
+    check("f2-asks-for-a-name", said(m, "Type a new name for") is not None, "")
+    fake(*typed("work"), "key", KEY["enter"], "sleep", 600)
+    d = report_after("renamed", m)
+    check("the-list-renames-a-group", d is not None and d["to"] == "work" and said(m, "Renamed to work") is not None, json.dumps(d))
+    again = report_after("reader-said", m, lambda d: "Window overview" in d.get("text", ""))
+    texts = [r["data"]["text"] for r in reports()[m:] if r["event"] == "reader-said"]
+    check("and-comes-back", again is not None, json.dumps(texts))
+    fake("key", KEY["esc"], "sleep", 400)
 
     # Alt+Tab: spoken, switches on release; Space opens the actions, which act.
     for t in ("Beta one", "Alpha two", "Alpha one"):
