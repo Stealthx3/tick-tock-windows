@@ -50,6 +50,10 @@ QtObject {
         return Grouping.badge(name, badges, tokens.handBadge);
     }
 
+    // The theme's own icon for an app (Ember's app icons), by its desktop file
+    // id; `valid` is false where it has none. Null without the themes module.
+    readonly property Component appIcon: theme && theme.appIcon !== undefined ? theme.appIcon : null
+
     // A token at another opacity.
     function alpha(c, a) {
         return Qt.rgba(c.r, c.g, c.b, a);
@@ -70,6 +74,7 @@ QtObject {
                 + "import org.ticktock.themes\n"
                 + "QtObject {\n"
                 + "    readonly property QtObject palette: ThemePalette {}\n"
+                + "    readonly property Component appIcon: Component { ThemeIcon {} }\n"
                 + "    function setSource(s) { ActiveTheme.source = s; }\n"
                 + "    readonly property var t: ActiveTheme.source === 'plasma' ? undefined : ActiveTheme.theme\n"
                 + "    readonly property var overview: t && t.overview ? t.overview : ({})\n"
