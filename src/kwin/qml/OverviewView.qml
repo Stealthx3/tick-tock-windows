@@ -126,14 +126,17 @@ FocusScope {
     // Not under an open pie: a pull on one of its slices would drag the card
     // below it instead.
     readonly property bool canDrag: !Shared.flipping && renaming === "" && !pieLayer.pieOpen
-    property var dragWindow: null
+    // On another screen the window moves there, and joins the stack it lands
+    // on. The drag is shared by the views of all screens (Shared).
+    readonly property var dragWindow: Shared.dragWindow
     readonly property string heldId: dragWindow ? Actions.idOf(dragWindow) : ""
-    property var dragFrom: null      // the group it is dragged out of
-    property point dragPos: Qt.point(0, 0)
-    // What letting go would do: { key, label, group, members, back, out }, or
-    // null for nothing.
-    property var drop: null
-    readonly property string dropKey: drop && !drop.out ? drop.key : ""
+    readonly property point dragPos: view.mapFromGlobal(Shared.dragAt.x, Shared.dragAt.y)
+    // The window in hand comes from another screen, and is over this one.
+    readonly property bool welcoming: dragWindow !== null && Shared.dropView === view && dragWindow.output !== screen
+    // What letting go here would do: { key, label, group, members, back, out,
+    // move }, or null for nothing.
+    readonly property var drop: Shared.dropView === view ? Shared.drop : null
+    readonly property string dropKey: drop && !drop.out && !drop.move ? drop.key : ""
     readonly property string dropLabel: drop ? drop.label : ""
     // The group whose name is being edited, by its nameKey (grouping.js), and
     // what was typed so far.
@@ -143,6 +146,11 @@ FocusScope {
 
     // The drop of the window in hand at `pos` (this item's coordinates).
     function dropAt(pos) {
+        var here = dropHere(pos);
+        return here || dragWindow.output === screen ? here
+            : { key: "", move: true, label: "Move to this screen" + (Actions.isTiled(dragWindow) ? " \u00B7 untile" : "") };
+    }
+    function dropHere(pos) {
         function over(item) {
             return item && item.visible && item.contains(item.mapFromItem(view, pos.x, pos.y));
         }
@@ -176,12 +184,14 @@ FocusScope {
             return { key: group.key, label: "Back to " + back.name, group: group, back: true };
         }
         if (group.kind === "custom") {
-            return { key: group.key, label: "Add to " + group.name, group: group };
+            // Its own group, seen on another screen: only the move.
+            return Shared.customGroups[id] === group.autoName ? null : { key: group.key, label: "Add to " + group.name, group: group };
         }
         return { key: group.key, label: "New group with " + group.name + (group.windows.length > 1 ? " (" + group.windows.length + ")" : ""), group: group };
     }
     function dropOut() {
-        if (!dragFrom || (dragFrom.windows.length < 2 && dragFrom.kind !== "custom")) {
+        var dragFrom = Shared.dragFrom;
+        if (dragWindow.output !== screen || !dragFrom || (dragFrom.windows.length < 2 && dragFrom.kind !== "custom")) {
             return null; // it stands alone already
         }
         return { key: "", out: true, label: dragFrom.kind === "tile-set" ? "On its own \u00B7 stays tiled" : "On its own" };
@@ -190,25 +200,27 @@ FocusScope {
         if (!canDrag) {
             return;
         }
-        dragWindow = window;
-        dragFrom = from;
+        Shared.dragFrom = from;
+        Shared.dragWindow = window;
         moveDrag(scenePos);
     }
     function moveDrag(scenePos) {
         if (!dragWindow) {
             return;
         }
-        dragPos = view.mapFromItem(null, scenePos.x, scenePos.y);
-        var was = dropLabel + dropKey;
-        drop = dropAt(dragPos);
-        if (dropLabel + dropKey !== was) {
-            pieEvent("drop-target", { key: dropKey, label: dropLabel, out: !!drop && !!drop.out });
+        var at = view.mapFromItem(null, scenePos.x, scenePos.y);
+        Shared.dragAt = view.mapToGlobal(at.x, at.y);
+        var over = Shared.viewAt(Shared.dragAt);
+        var was = Shared.drop;
+        Shared.dropView = over;
+        Shared.drop = over ? over.dropAt(over.mapFromGlobal(Shared.dragAt.x, Shared.dragAt.y)) : null;
+        var now = Shared.drop;
+        if ((now ? now.label + now.key : "") !== (was ? was.label + was.key : "")) {
+            pieEvent("drop-target", { key: now ? now.key : "", label: now ? now.label : "", out: !!now && !!now.out, move: !!now && !!now.move, screen: over ? over.screen.name : "" });
         }
     }
     function cancelDrag() {
-        dragWindow = null;
-        dragFrom = null;
-        drop = null;
+        Shared.endDrag();
     }
     function endDrag() {
         if (!dragWindow) {
@@ -216,12 +228,15 @@ FocusScope {
         }
         var id = heldId;
         var title = dragWindow.caption;
-        var to = drop;
+        var to = Shared.drop;
+        var there = Shared.dropView;
         cancelDrag();
         if (!to) {
             return;
         }
-        if (to.out) {
+        if (there !== view) {
+            there.take(id, title, to);
+        } else if (to.out) {
             pullOut(id, title);
         } else if (to.back) {
             Shared.putBack(id);
@@ -230,6 +245,19 @@ FocusScope {
         } else {
             makeGroup(id, title, to);
         }
+    }
+    // A window dropped here from another screen's view.
+    function take(id, title, to) {
+        // The keyboard comes along, for the new group's name and for undo.
+        if (effect && effect.activateView) {
+            effect.activateView(effect.viewForScreen(screen));
+        }
+        view.forceActiveFocus();
+        Shared.moveToScreen(id, screen, to.move ? null : function () { view.makeGroup(id, title, to); });
+        if (to.move) {
+            tell(title + " moved to this screen");
+        }
+        pieEvent("moved-to-screen", { window: id, screen: screen.name, group: Shared.customGroups[id] || "" });
     }
     function pullOut(id, title) {
         if (Shared.pullOut(id)) {
@@ -594,7 +622,7 @@ FocusScope {
                  selection: activeField() ? [String(activeField().selectionColor), String(activeField().selectedTextColor)] : [],
                  nameField: activeField() ? [Math.round(activeField().mapToGlobal(0, 0).x), Math.round(activeField().mapToGlobal(0, 0).y), Math.round(activeField().width), Math.round(activeField().height)] : [],
                  aimed: aimedKey, note: note, undo: Shared.history.length,
-                 drop: drop ? { key: drop.key, label: drop.label, out: !!drop.out, back: !!drop.back } : null,
+                 drop: drop ? { key: drop.key, label: drop.label, out: !!drop.out, back: !!drop.back, move: !!drop.move } : null, welcoming: welcoming,
                  drag: drag ? [Math.round(drag.x), Math.round(drag.y), Math.round(dragged.thumbWidth), Math.round(dragged.thumbHeight)] : [],
                  look: { themed: Look.themed, accent: String(view.amber), label: String(Look.label), surface: String(Look.surface) } };
     }
@@ -636,7 +664,27 @@ FocusScope {
         }
     }
 
-    Component.onCompleted: refresh()
+    Component.onCompleted: {
+        Shared.views = Object.assign({}, Shared.views, { [screen.name]: view });
+        refresh();
+    }
+    Component.onDestruction: {
+        if (Shared.dragWindow) {
+            Shared.endDrag();
+        }
+        if (Shared.views[screen.name] === view) {
+            var left = Object.assign({}, Shared.views);
+            delete left[screen.name];
+            Shared.views = left;
+        }
+    }
+    // After a window changed screen, once more when it has its new size: a
+    // client answers a resize in its own time.
+    Timer {
+        id: resized
+        interval: 250
+        onTriggered: view.refresh()
+    }
     Connections {
         target: KWin.Workspace
         function onWindowAdded() { view.refresh(); }
@@ -654,6 +702,10 @@ FocusScope {
         function onCustomGroupsChanged() { view.refresh(); }
         function onNamesChanged() { view.refresh(); }
         function onApartChanged() { view.refresh(); }
+        function onScreenChanged() {
+            view.refresh();
+            resized.restart();
+        }
 
         // Alt+Tab inside the overview (rules 5.15 to 5.17): the TabBox
         // package (src/kwin/deck) holds the keys and the pointer while Alt is
@@ -864,7 +916,7 @@ FocusScope {
                         stroke: view.amber
                         fill: "transparent"
                         lineWidth: 1.2
-                        visible: parent.mode === "custom" && Shared.groupMode !== "custom" && view.drop !== null && !view.drop.out && !view.drop.back
+                        visible: parent.mode === "custom" && Shared.groupMode !== "custom" && view.dropKey !== "" && !view.drop.back
                     }
                 }
             }
@@ -1053,6 +1105,7 @@ FocusScope {
             text: pieLayer.pieOpen ? "Pick an action \u00B7 Esc closes the pie"
                 : view.renaming !== "" ? "Type a name \u00B7 Enter keeps it \u00B7 " + (view.renamingIsNew ? "Esc keeps \u201C" + view.renameOld + "\u201D \u00B7 Ctrl+Z undoes" : "Esc keeps the old one \u00B7 empty brings \u201C" + view.renameAuto + "\u201D back")
                 : Shared.flipping ? "Release Alt to switch to the raised window"
+                : view.welcoming ? "Drop on a stack to join it \u00B7 on empty space to move it here \u00B7 Esc cancels"
                 : view.dragWindow !== null ? "Drop on a stack to group \u00B7 on empty space to take it out \u00B7 Esc cancels"
                 : view.spreadKey !== "" ? "Click a window to switch \u00B7 right-click or press and hold for its pie"
                 : Shared.groupMode === "tile-sets" ? "Click a layer to bring it to the top \u00B7 drag a window to group it \u00B7 click a name to rename"
@@ -1246,6 +1299,36 @@ FocusScope {
         }
     }
 
+    // The window in hand is over this screen and from another: the screen
+    // lights up, and over empty space says that it moves here.
+    Rectangle {
+        visible: view.welcoming
+        anchors.fill: parent
+        z: 898
+        color: Look.alpha(view.amber, 0.04)
+        border.width: 3
+        border.color: view.amber
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 3
+            color: "transparent"
+            border.width: 6
+            border.color: Look.glow
+        }
+    }
+    Rectangle {
+        visible: view.welcoming && view.drop !== null && !!view.drop.move
+        z: 901
+        anchors.top: modeSwitch.bottom
+        anchors.topMargin: 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: moveText.implicitWidth + 28
+        height: moveText.implicitHeight + 10
+        radius: height / 2
+        antialiasing: true
+        color: view.amber
+        Text { id: moveText; anchors.centerIn: parent; font.bold: true; color: Look.onAccent; text: view.dropLabel }
+    }
     // Over empty space: what letting go there does, under the window in hand.
     Rectangle {
         visible: view.dragWindow !== null && view.drop !== null && !!view.drop.out

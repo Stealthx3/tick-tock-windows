@@ -83,7 +83,10 @@ QtObject {
         onFinished: returnValue => shared.screenReader = returnValue[0] === true
         onFailed: shared.screenReader = false
     }
-    Component.onCompleted: fetchScreenReader()
+    Component.onCompleted: {
+        fetchScreenReader();
+        Actions.allWindows(KWin.Workspace).forEach(followScreen);
+    }
 
     // What the list shows: the overview's groups with each window's name and
     // its window pie's document (`menus`: ReaderMenus.qml, or null).
@@ -338,7 +341,19 @@ QtObject {
     }
 
     function groups(windows, mode, rank) {
-        return Grouping.withNames(Grouping.group(windows.map(function (w) { return describe(w, rank); }), mode || groupMode, arrangement), names);
+        var out = Grouping.withNames(Grouping.group(windows.map(function (w) { return describe(w, rank); }), mode || groupMode, arrangement), names);
+        // A custom group can span screens: each says how much of it it has.
+        var all = null;
+        out.forEach(function (g) {
+            if (g.kind === "custom") {
+                all = all || shownWindows(null, KWin.Workspace.currentDesktop);
+                var total = all.filter(function (w) { return customGroups[Actions.idOf(w)] === g.autoName; }).length;
+                if (total > g.windows.length) {
+                    g.note = g.windows.length + " of " + total;
+                }
+            }
+        });
+        return out;
     }
     // The group a window is in on its screen, as the overview shows it: its
     // windows' ids.
@@ -352,11 +367,94 @@ QtObject {
         return i >= 0 ? gs[i].windows : [];
     }
 
+    // The overview's views, one per screen, by the screen's name; and the
+    // window being dragged, which any of them can take (the approved design
+    // of 2026-12-15, point 1). KWin keeps sending a mouse drag to the view it
+    // began in, also past its screen's edge; a touch stays on its screen, and
+    // the window pie's Other screen does it there.
+    property var views: ({})
+    property var dragWindow: null
+    property var dragFrom: null           // the group it is dragged out of
+    property point dragAt: Qt.point(0, 0) // global
+    property var dropView: null           // the view under the pointer
+    property var drop: null               // what letting go does there
+    function viewAt(p) {
+        for (var name in views) {
+            var g = views[name].screen.geometry;
+            if (p.x >= g.x && p.x < g.x + g.width && p.y >= g.y && p.y < g.y + g.height) {
+                return views[name];
+            }
+        }
+        return null;
+    }
+    function endDrag() {
+        dragWindow = null;
+        dragFrom = null;
+        dropView = null;
+        drop = null;
+    }
+
+    // A window on another screen than before, however it got there.
+    signal screenChanged()
+    function followScreen(w) {
+        w.outputChanged.connect(shared.screenChanged);
+    }
+    property Connections windowsCome: Connections {
+        target: KWin.Workspace
+        function onWindowAdded(w) { shared.followScreen(w); }
+    }
+
     // Undo (Ctrl+Z in the overview, while it is open): what the groups, names
-    // and marks were before each change.
+    // and marks were before each change, and where a window was that moved to
+    // another screen. Inside step() several changes are one.
     property var history: []
-    function remember() {
-        history = history.concat([{ customGroups: customGroups, typedNames: typedNames, names: names, apart: apart, groupMode: groupMode, arrangement: arrangement }]).slice(-50);
+    property bool stepping: false
+    function remember(moved) {
+        if (stepping) {
+            return;
+        }
+        history = history.concat([{ customGroups: customGroups, typedNames: typedNames, names: names, apart: apart, groupMode: groupMode, arrangement: arrangement, moved: moved || null }]).slice(-50);
+    }
+    function step(moved, change) {
+        remember(moved);
+        stepping = true;
+        try {
+            change();
+        } finally {
+            stepping = false;
+        }
+    }
+
+    // To another screen: there a tiled window is untiled, back to its size
+    // from before (the maintainer, 2026-12-15); KWin alone would tile it again.
+    function moveToScreen(id, screen, then) {
+        var w = Actions.findWindow(KWin.Workspace, id);
+        if (!w || w.output === screen) {
+            return false;
+        }
+        var g = w.frameGeometry;
+        step({ id: id, output: w.output, tile: w.tile, geometry: Qt.rect(g.x, g.y, g.width, g.height), maximized: Actions.isMaximized(w) }, function () {
+            if (Actions.isTiled(w)) {
+                w.tile = null;
+            }
+            KWin.Workspace.sendClientToScreen(w, screen);
+            if (then) {
+                then();
+            }
+        });
+        return true;
+    }
+    function moveBack(moved) {
+        var w = Actions.findWindow(KWin.Workspace, moved.id);
+        if (!w) {
+            return;
+        }
+        KWin.Workspace.sendClientToScreen(w, moved.output);
+        if (moved.tile) {
+            w.tile = moved.tile;
+        } else if (!moved.maximized) {
+            w.frameGeometry = moved.geometry;
+        }
     }
     function forget() {
         history = [];
@@ -367,6 +465,9 @@ QtObject {
         }
         var was = history[history.length - 1];
         history = history.slice(0, -1);
+        if (was.moved) {
+            moveBack(was.moved); // first: a changed tile would end a mark
+        }
         typedNames = was.typedNames;
         names = was.names;
         apart = was.apart;
