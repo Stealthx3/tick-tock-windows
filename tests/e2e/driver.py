@@ -911,12 +911,19 @@ def case_speeds():
     with open(os.path.join(H, "config", "ticktockrc"), "w") as f:
         f.write("[Animation]\nAllEffects=slow\n\n[Windows]\nCardFlipSpeed=off\n")
     raw = dbus("Speeds")
-    check("all-effects-and-per-effect", parse(raw) == {"overview": 3, "cardFlip": 0}, raw)
+    check("all-effects-and-per-effect", parse(raw) == {"overview": 4, "cardFlip": 0}, raw)  # an old stored slow: half speed
     opened, view = open_overview("timepiece")
     close_overview()
     opened, view = open_overview("timepiece")  # the first opening asked; this one has the answer
-    check("the-overview-runs-at-it", view is not None and view.get("speed") == 3, json.dumps(view)[:200] if view else "")
+    check("the-overview-runs-at-it", view is not None and view.get("speed") == 4, json.dumps(view)[:200] if view else "")
     close_overview()
+    # Each step the settings page offers, changed while the host runs.
+    for step, factor in (("off", 0), ("slower", 4), ("standard", 2), ("fast", 4 / 3), ("faster", 1)):
+        with open(os.path.join(H, "config", "ticktockrc"), "w") as f:
+            f.write("[Animation]\nAllEffects=%s\n\n[Windows]\nCardFlipSpeed=%s\n" % (step, step))
+        raw = dbus("Speeds")
+        got = parse(raw) or {}
+        check("step-" + step, all(abs(got.get(k, -1) - factor) < 1e-6 for k in ("overview", "cardFlip")), raw)
 
 
 def kscreen_outputs():
