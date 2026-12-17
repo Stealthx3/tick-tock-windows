@@ -2727,15 +2727,32 @@ def case_titlebar():
     a = action(m, "window.shortcut")
     check("shortcut", a is not None and a["result"] == "ok", json.dumps(a))
     ctx_dismiss()
+    before = set(by_id("ru0"))
     opened("ru")
     m = ctx_choose("New window", "Window rules…")
     a = action(m, "window.rules")
-    check("window-rules", a is not None and a.get("result") in ("ok", "no-kcmshell"), json.dumps(a))
+    # kcmshell6 shows the rules page a second or two after the action, and
+    # KWin activates it then. A pie open at that moment loses its window's
+    # activation, and Qt Quick drops a click in progress with it: the press
+    # comes, its release never does. So the page must be up, and is closed
+    # again, before the next pie opens (CI's "new-window FAIL null": the click
+    # on New window's category was lost when the page appeared).
+    page = None
+    if a is not None and a.get("result") == "ok":
+        page = wait(lambda: next((w for w in probe("ru1")["windows"] if w["id"] not in before), None), 10)
+    check("window-rules", a is not None and (a.get("result") == "no-kcmshell" or page is not None),
+          json.dumps([a, page and page["title"]]))
     ctx_dismiss()
+    if page:
+        run_action({"type": "window.close", "window": page["id"]})
+        if not wait(lambda: page["id"] not in by_id("ru2"), 5):
+            info("rules page still open", page["title"])
     opened("nw")
     m = ctx_choose("New window", "New window")
     a = action(m, "window.new-window", secs=10)
-    check("new-window", a is not None and bool(wait(lambda: "Beta new" in windows_by_title("nw2"), 8)), json.dumps(a))
+    # Without the action, say what the pie last ran and which level it shows.
+    check("new-window", a is not None and bool(wait(lambda: "Beta new" in windows_by_title("nw2"), 8)),
+          json.dumps(a) if a else "no action; the pie ran %r and shows %r" % (ctx_prop("LastAction"), ctx_prop("Slices")))
     ctx_dismiss()
     # Close and Force close are pulled past the rim.
     opened("cl")
