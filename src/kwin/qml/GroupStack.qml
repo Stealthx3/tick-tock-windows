@@ -103,6 +103,9 @@ Item {
     property real moveProgress: 1
     readonly property bool moving: moveProgress < 1 && fromRect.width > 0
     property int nameFadeMs: 160
+    // Its windows are on their way here (Flight.qml): the cards are in place
+    // and take the pointer, but are not seen.
+    property bool away: false
     // The overview's own fade-in of every name when it opens.
     property real nameOpacity: 1
 
@@ -181,6 +184,18 @@ Item {
         return { cards: cards, setFrame: tiled ? globalRect(setFrameItem) : [], setAimed: setEdge.visible,
                  frame: layerNumber > 0 ? globalRect(dashes) : [], hoverCard: hoverCard, badge: badge.visible ? String(badge.color) : "", nameRect: globalRect(nameText) };
     }
+    // Where its cards' windows are drawn at rest, in this item's coordinates:
+    // not where a card is now, which may still be on its way up (Behavior on y).
+    function restRects() {
+        var out = [];
+        for (var i = 0; i < cardRepeater.count; ++i) {
+            var c = cardRepeater.itemAt(i);
+            if (c) {
+                out.push(Qt.rect(c.x + c.painted.x, c.restY + c.painted.y, c.painted.width, c.painted.height));
+            }
+        }
+        return out;
+    }
     function globalRect(item) {
         var p = item.mapToGlobal(0, 0);
         return [Math.round(p.x), Math.round(p.y), Math.round(item.width), Math.round(item.height)];
@@ -257,6 +272,7 @@ Item {
                     // One under the pointer peeks out a little more.
                     y: restY - (lifted ? stack.peek * 2.5 : pointed && !front && !stack.tiled ? 4 : 0)
                     z: front ? 100 : 50 - index
+                    opacity: stack.away ? 0 : 1
 
                     // Motion studies (alttab) and the decision log: 60 ms to
                     // rise and 60 ms to drop, overlapping by 40 ms (authored;

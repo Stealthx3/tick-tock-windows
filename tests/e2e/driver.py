@@ -620,6 +620,78 @@ def case_closing():
     check("gone-after-closed", "window-pie-gone" in names and names.index("window-pie-gone") > names.index("window-pie-closed"), json.dumps(names))
 
 
+def case_flight():
+    """The windows fly from their places on the desktop to their groups and
+    back (motion study "The window overview opens and closes"); a key hurries
+    the way back; Alt+Tab and effects off do not fly."""
+    ids = setup()
+    if not ids:
+        return
+    run_action({"type": "window.minimize", "window": ids["Alpha two"]})
+    time.sleep(0.4)
+    ws = by_id("flight")
+
+    def near(a, b, by=2):
+        return len(a) == 4 and len(b) == 4 and all(abs(x - y) <= by for x, y in zip(a, b))
+
+    def flown(start, way):
+        return report_after("overview-flight", start, lambda d: d.get("way") == way, 2)
+
+    m = mark()
+    _, view = open_overview("timepiece")
+    there = flown(m, "in")
+    parts = {w["window"]: w for w in (there or {}).get("windows", [])}
+    check("every-window-flies", all(i in parts for i in ids.values()), json.dumps(there)[:400])
+    info("geometry", json.dumps({i: ws[i].get("rect") or ws[i].get("geometry") for i in ids.values()}))
+    cards = {c["window"]: c["painted"] for cell in (view or {}).get("cells", []) for c in cell["cards"]}
+    check("to-its-card", all(near(parts[i]["to"], cards.get(i, [])) for i in parts if i in cards) and len(cards) == 3,
+          json.dumps([cards, {i: parts[i]["to"] for i in parts}])[:500])
+    check("it-moves", all(not near(parts[i]["from"], parts[i]["to"], 20) for i in ids.values() if i in parts))
+    check("at-the-default-speed", there is not None and there.get("ms") == 480, json.dumps(there)[:120])
+    # Esc: the same way back, and only then is the overview gone.
+    m = mark()
+    t = time.time()
+    fake("key", KEY["esc"])
+    back = flown(m, "out")
+    gone = report_after("overview-closed", m)
+    took = time.time() - t
+    home = {w["window"]: w["from"] for w in (back or {}).get("windows", [])}
+    check("the-same-way-back", gone is not None and all(near(home.get(i, []), parts[i]["from"]) for i in parts), json.dumps(back)[:400])
+    check("gone-after-the-flight", took >= 0.4, "%.2f s" % took)
+    # A key on the way back ends it: nothing waits for a motion.
+    open_overview("timepiece")
+    m = mark()
+    t = time.time()
+    fake("key", KEY["esc"], "sleep", 60, "key", KEY["esc"])
+    check("a-key-hurries-it", report_after("overview-closed", m) is not None and time.time() - t < 0.45, "%.2f s" % (time.time() - t))
+    # Closed on its way in: back from where the windows are.
+    m = mark()
+    dbus("ShowOverview", "string:timepiece")
+    flown(m, "in")
+    fake("sleep", 120, "key", KEY["esc"])
+    check("turned-round-in-flight", report_after("overview-closed", m, secs=2) is not None and not overview_open())
+    # A window picked: it is the active one, and the overview goes.
+    _, view = open_overview("timepiece")
+    cell = cell_with(view, ids["Beta one"])
+    m = mark()
+    fake("move", *centre(cell["cards"][0]["painted"]), "sleep", 200, "click", "left", "sleep", 100)
+    check("picked", report_after("overview-closed", m) is not None and wait(lambda: active_title() == "Beta one", 3), active_title())
+    # Alt+Tab switches at once.
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 500, "keyup", KEY["alt"], "sleep", 400)
+    check("alt-tab-does-not-fly", report_after("overview-closed", m) is not None
+          and not [r for r in reports()[m:] if r["event"] == "overview-flight"])
+    # Effects off: at once, as before.
+    with open(os.path.join(H, "config", "ticktockrc"), "w") as f:
+        f.write("[Animation]\nAllEffects=off\n")
+    open_overview("timepiece")  # this opening asks for the speeds, the next one has them
+    close_overview()
+    m = mark()
+    _, view = open_overview("timepiece")
+    check("off-shows-it-all", view is not None and len(view["cells"]) == 2 and close_overview())
+    check("off-does-not-fly", not [r for r in reports()[m:] if r["event"] == "overview-flight"])
+
+
 def case_pie():
     """The window pie inside the overview: its slices act on the window."""
     ids = setup(desktop_entries=True)

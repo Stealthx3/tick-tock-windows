@@ -57,7 +57,142 @@ FocusScope {
     property int moveMs: 0
     property string lastMode: ""
     property real openFade: 0
-    NumberAnimation on openFade { from: 0; to: 1; duration: view.nameFadeMs * view.speed }
+    SequentialAnimation {
+        id: opening
+        PauseAnimation { duration: view.still ? 0 : view.flightMs * view.speed * 2 / 3 }
+        NumberAnimation { target: view; property: "openFade"; from: 0; to: 1; duration: view.nameFadeMs * view.speed }
+    }
+    NumberAnimation { id: closing; target: view; property: "openFade"; to: 0; duration: 60 * view.speed }
+
+    // The flight: the windows go from their places on the desktop to their
+    // groups, and back when the overview closes (Flight.qml; motion study
+    // "The window overview opens and closes", 2026-12-16).
+    readonly property int flightMs: 240
+    /// Nothing flies: Alt+Tab, whose quick tap has to switch at once, and
+    /// with effects off.
+    property bool still: false
+    /// 0: everything as on the desktop. 1: the overview.
+    property real landed: 0
+    readonly property bool flying: flight.parts.length > 0
+    property bool leaving: false
+    property var afterLeaving: null
+    NumberAnimation {
+        id: flyer
+        target: view
+        property: "landed"
+        duration: view.flightMs * view.speed
+        easing.type: Easing.InOutCubic
+        onFinished: {
+            if (view.leaving) {
+                view.afterLeaving();
+            } else {
+                flight.parts = [];
+            }
+        }
+    }
+    /// Where each window is drawn in the overview, by its id; one that its
+    /// stack does not show is behind the stack's last card.
+    function places() {
+        var out = {};
+        (spreadKey !== "" ? cellsIn(spreadLayout).concat(shrunkCells()) : groupCells()).forEach(function (st) {
+            if (!st.windows || st.windows.length === 0 || st.width <= 1) {
+                return;
+            }
+            var cards = st.restRects();
+            st.windows.forEach(function (w, i) {
+                var c = cards[Math.min(i, cards.length - 1)];
+                if (c) {
+                    out[Actions.idOf(w)] = st.mapToItem(view, c.x, c.y, c.width, c.height);
+                }
+            });
+        });
+        return out;
+    }
+    function shrunkCells() {
+        var out = [];
+        for (var i = 0; i < shrunkRepeater.count; ++i) {
+            out.push(shrunkRepeater.itemAt(i));
+        }
+        return out;
+    }
+    /// The windows with both their places, and the panels and bands, which
+    /// fade; null while a place is not known yet (KWin's layout comes a frame
+    /// later). `there` null: everything as it is on the desktop.
+    function partsTo(there) {
+        var order = KWin.Workspace.stackingOrder;
+        var g = screen.geometry;
+        var out = [];
+        for (var i = 0; i < order.length; ++i) {
+            var w = order[i];
+            var stays = w.dock && w.output === screen && !w.minimized;
+            if (!stays && windows.indexOf(w) < 0) {
+                continue;
+            }
+            var from = Qt.rect(w.x - g.x, w.y - g.y, w.width, w.height);
+            var to = stays || there === null ? from : there[Actions.idOf(w)];
+            if (!to) {
+                return null;
+            }
+            out.push({ window: w, from: from, to: to, seen: !w.minimized, stays: stays });
+        }
+        return out;
+    }
+    function takeOff() {
+        var parts = partsTo(places());
+        if (parts === null) {
+            return false;
+        }
+        flight.parts = parts;
+        tellFlight("in");
+        flyer.to = 1;
+        flyer.restart();
+        opening.restart();
+        return true;
+    }
+    Timer {
+        id: untilLaidOut
+        property int tries: 0
+        interval: 1
+        repeat: true
+        onTriggered: {
+            if (view.takeOff()) {
+                stop();
+            } else if (++tries > 50) { // no layout: the overview as it is
+                stop();
+                flight.parts = [];
+                view.landed = 1;
+                opening.restart();
+            }
+        }
+    }
+    function tellFlight(way) {
+        var list = r => [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)];
+        pieEvent("overview-flight", { way: way, ms: flyer.duration, screen: screen.name,
+            windows: flight.parts.map(p => ({ window: Actions.idOf(p.window), from: list(p.from), to: list(p.to), stays: p.stays })) });
+    }
+    /// Back to the desktop, then `then()`.
+    function leave(then) {
+        afterLeaving = then;
+        var parts = still || leaving ? null : flying ? flight.parts : partsTo(places());
+        if (parts === null) {
+            then();
+            return;
+        }
+        leaving = true;
+        untilLaidOut.stop();
+        opening.stop();
+        closing.restart();
+        flight.parts = parts;
+        tellFlight("out");
+        flyer.to = 0;
+        flyer.restart();
+    }
+    /// A key or a click while it leaves: at the end at once.
+    function hurry() {
+        if (leaving) {
+            flyer.complete();
+        }
+    }
 
     // The groups' stacks (GroupCell), in KWin's layout or in the Tile sets
     // tab's rows; a spread group's windows.
@@ -667,6 +802,17 @@ FocusScope {
     Component.onCompleted: {
         Shared.views = Object.assign({}, Shared.views, { [screen.name]: view });
         refresh();
+        if (speed <= 0) {
+            still = true;
+        }
+        if (still) {
+            landed = 1;
+            opening.restart();
+        } else {
+            // As the desktop is, until the groups have their places.
+            flight.parts = partsTo(null);
+            untilLaidOut.start();
+        }
     }
     Component.onDestruction: {
         if (Shared.dragWindow) {
@@ -691,6 +837,9 @@ FocusScope {
         function onWindowRemoved(w) {
             if (w === view.dragWindow) {
                 view.cancelDrag();
+            }
+            if (view.flying) {
+                flight.parts = flight.parts.filter(p => p.window !== w);
             }
             view.refresh();
         }
@@ -780,7 +929,9 @@ FocusScope {
     // does not pick.
     property bool enterPressed: false
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape) {
+        if (leaving) {
+            hurry();
+        } else if (event.key === Qt.Key_Escape) {
             if (dragWindow !== null) {
                 cancelDrag();
             } else if (Shared.pendingGroupWith !== "") {
@@ -840,7 +991,7 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         color: Look.dim
-        opacity: 0.55
+        opacity: 0.55 * view.landed
     }
     MouseArea {
         anchors.fill: parent
@@ -1033,6 +1184,22 @@ FocusScope {
         }
     }
 
+    Flight {
+        id: flight
+        anchors.fill: parent
+        z: 800
+        progress: view.landed
+    }
+    // While it leaves, a click only hurries it.
+    MouseArea {
+        anchors.fill: parent
+        z: 2000
+        enabled: view.leaving
+        visible: view.leaving
+        acceptedButtons: Qt.AllButtons
+        onPressed: view.hurry()
+    }
+
     // The spread's header (plate wov-spread): back, the group's name and count.
     Row {
         visible: view.spreadKey !== ""
@@ -1145,6 +1312,7 @@ FocusScope {
                     origin: Qt.point(spreadLayout.x + wcell.x, spreadLayout.y + wcell.y)
                     nameFadeMs: view.nameFadeMs
                     nameOpacity: view.openFade
+                    away: view.flying
                     Component.onCompleted: moveFrom(view.fromRectOf([wcell.modelData]), view.moveMs)
                     objectName: "window:" + Actions.idOf(wcell.modelData)
                     dropTarget: view.dropKey === objectName
