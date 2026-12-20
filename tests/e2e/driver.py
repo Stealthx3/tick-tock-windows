@@ -415,7 +415,7 @@ def click_slice(pie, sid):
 # far past the rim a pull must go to run its action, at zoom 1. The only copy
 # here; nothing in the running shell reports it. The pulls below go to 1.2
 # times the notch, since a release anywhere beyond it runs the action.
-NOTCH = 110
+NOTCH = 150
 # tick-tock-pie-engine's Metrics: the rim and the hub at zoom 1.
 RIM, HUB = 150, 54
 SCREEN = (0, 0, 1280, 800)  # run-e2e.sh's one virtual output
