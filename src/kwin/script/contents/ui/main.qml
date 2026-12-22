@@ -53,7 +53,9 @@ Item {
                 // For tests: puts a window in one of KWin's custom tiles
                 // (the layout Meta+T edits).
                 var cw = TT.Actions.findWindow(KWin.Workspace, a.window);
-                var tiles = KWin.Workspace.tilingForScreen(cw.output).rootTile.tiles;
+                // rootTile(output, desktop), not tilingForScreen(): that was
+                // deprecated in 6.3 and is gone after 6.8 (KWin 16abbd9b5a).
+                var tiles = KWin.Workspace.rootTile(cw.output, KWin.Workspace.currentDesktop).tiles;
                 cw.tile = tiles[a.index];
                 reporter.send("custom-tile", { window: a.window, tiles: tiles.length, tiled: !!cw.tile });
                 continue;
