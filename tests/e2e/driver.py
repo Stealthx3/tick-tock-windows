@@ -1775,10 +1775,16 @@ def case_layers():
     # KWin's custom tiles (Meta+T): side by side, then one over the other.
     for t in ("Calc", "Photos", "Build", "Docs"):
         act("window.minimize", t)
+    # Each probe must have put its window in a tile: when it failed (KWin
+    # 6.9 removed the tilingForScreen() it used), the windows stayed where an
+    # earlier step left them, side by side, and the first check below passed
+    # on its own.
     for t, i in (("Notes", 0), ("Paper", 1)):
         m = mark()
         run_action({"type": "probe.custom-tile", "window": ids[t], "index": i})
-        info("custom tile", json.dumps(report_after("custom-tile", m)))
+        r = report_after("custom-tile", m)
+        info("custom tile", json.dumps(r))
+        check("custom-tile-" + t.lower(), bool(r) and r.get("tiled") is True, json.dumps(r))
         time.sleep(0.4)
     _, got = pile()
     info("custom", json.dumps(got), json.dumps({t: w["geometry"] for t, w in windows_by_title("custom").items()}))

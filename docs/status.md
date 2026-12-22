@@ -108,7 +108,7 @@ In the lab guest, in a headless nested KWin, on Arch with Plasma 6.8.3 and Ubunt
 ### KWin's tiles and tile sets: a set is found, but KWin does not bring it back as one unit
 
 - **Finding a set:** a window tiled at a screen edge (KWin's quick tiling) sits in a tile of the quick-tile layout of its screen and desktop. A custom-tiled window sits in the custom layout. Every tile's parent chain ends at that layout's root. **A tile set is every window under one root tile** (`tileSetOf` in `src/kwin/qml/actions.js`).
-  - API notes: `workspace.tilingForScreen()` is deprecated since 6.3 in favour of `workspace.rootTile(output, desktop)`, and both exist in 6.6.7 and 6.8.3. `window.tile` gives the window's tile, quick or custom.
+  - API notes: `workspace.tilingForScreen()` is deprecated since 6.3 in favour of `workspace.rootTile(output, desktop)`, and both exist in 6.6.7 and 6.8.3; KWin's master removed `tilingForScreen()` on 2026-12-16 (16abbd9b5a, for 6.9), and the test probe uses `rootTile()` since (docs/status/2026-12-22-custom-tile-roottile.md). `window.tile` gives the window's tile, quick or custom.
 - **Measured:** "Alpha one" tiled left and "Beta one" tiled right form one set; the untiled "Alpha two" is in none.
 - **KWin does not restore a set:** with both minimized, activating one leaves the other minimized. Nothing in KWin's tiles raises the others.
 - **The overview does it:** picking a tile set brings each of its windows back and raises it, in stacking order, then activates the front one (`restoreTileSet`). Measured: both come back, the chosen one active.
