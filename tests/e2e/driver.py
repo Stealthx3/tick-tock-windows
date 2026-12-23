@@ -336,6 +336,17 @@ def close_overview():
     return report_after("overview-closed", m) is not None
 
 
+def closed_after(m, what):
+    """After a pick made at mark m: the overview's close. It is reported once
+    the windows have flown back (flightMs x speed: 480 ms at the default
+    speed, since #68), so a fixed sleep after the pick races that flight. How
+    long the close took goes to the result."""
+    t = time.time()
+    closed = wait(lambda: any(r["event"] == "overview-closed" for r in reports()[m:]), 5.0, 0.02)
+    info(what, "closed" if closed else "not closed", "%d ms after the pick returned" % ((time.time() - t) * 1000))
+    return closed
+
+
 def cell_with(view, window_id):
     for c in (view or {}).get("cells", []):
         if window_id in c["windows"]:
@@ -752,10 +763,12 @@ def case_pie():
           json.dumps(view)[:400])
     if tile_cell:
         x, y = centre(tile_cell[0]["rect"])
-        fake("move", x, y, "sleep", 100, "click", "left", "sleep", 600)
+        m = mark()
+        fake("move", x, y, "sleep", 100, "click", "left")
+        closed = closed_after(m, "picking-closes-the-overview")
         ws = {w["id"]: w for w in probe("restored")["windows"]}
         check("tile-set-comes-back-as-one-unit", not ws[tiled_left]["minimized"] and not ws[ids["Beta one"]]["minimized"])
-        check("picking-closes-the-overview", not overview_open())
+        check("picking-closes-the-overview", closed and not overview_open())
 
     # Minimize, New window and Close (pulled past the rim).
     opened, view = open_overview("timepiece")
@@ -1375,8 +1388,10 @@ def case_rename():
     # A lone window's title is the window's: a click on it picks the window.
     view = choose_tab(view, "ungrouped")
     r = cell_with(view, ids["Alpha two"])["nameRect"]
-    fake("move", r[0] + 8, r[1] + r[3] // 2, "sleep", 150, "click", "left", "sleep", 700)
-    check("a-window-title-picks-the-window", not overview_open() and active_title() == "Alpha two", active_title())
+    m = mark()
+    fake("move", r[0] + 8, r[1] + r[3] // 2, "sleep", 150, "click", "left")
+    closed = closed_after(m, "a-window-title-picks-the-window")
+    check("a-window-title-picks-the-window", closed and not overview_open() and active_title() == "Alpha two", active_title())
 
 
 def case_grouping():
@@ -1743,7 +1758,9 @@ def case_layers():
     # Picking a layer raises that layer only, also over the floating window.
     c = [c for c in cells if c["layer"] == 3][0]
     x, y = centre(c["frame"])
-    fake("move", x - 30, y, "sleep", 150, "click", "left", "sleep", 700)
+    m = mark()
+    fake("move", x - 30, y, "sleep", 150, "click", "left")
+    closed_after(m, "picked-layer-on-top")
     ws = windows_by_title("picked")
     up = sorted((t for t in names), key=lambda t: -ws[t]["stackingOrder"])
     check("picked-layer-on-top", not overview_open() and sorted(up[:2]) == ["Build", "Docs"] and up[2] == "Calc", json.dumps(up))
@@ -1941,8 +1958,10 @@ def case_keys():
     fake("key", LEFT, "sleep", 200, "key", RIGHT, "sleep", 300)  # Beta is the only match: the aim stays
     moved = report_after("overview-view", m, lambda d: B not in next((c["windows"] for c in d["cells"] if c["key"] == d.get("aimed")), [B]), secs=1)
     check("arrows-skip-dimmed-groups", moved is None, json.dumps(moved and moved.get("aimed")))
-    fake("key", KEY["enter"], "sleep", 500)
-    check("enter-picks-the-match", active_title() == "Beta one" and not overview_open(), active_title())
+    m = mark()
+    fake("key", KEY["enter"])
+    closed = closed_after(m, "enter-picks-the-match")
+    check("enter-picks-the-match", closed and active_title() == "Beta one" and not overview_open(), active_title())
     # No match: Enter does nothing.
     m = mark()
     dbus("ShowOverview", "string:timepiece")
@@ -1966,10 +1985,16 @@ def case_keys():
             fake("key", RIGHT, "sleep", 300)
             sp2 = view_after(m, lambda d: d.get("aimed") != sp["aimed"] and d.get("aimed", "").startswith("window:"))
             target = (sp2 or sp)["aimed"][7:]
-            fake("key", KEY["enter"], "sleep", 500)
+            m = mark()
+            fake("key", KEY["enter"])
+            closed = closed_after(m, "enter-in-a-spread-switches")
             ws = by_id("k")
-            check("enter-in-a-spread-switches", sp2 is not None and ws.get(target, {}).get("active") and not overview_open(),
-                  json.dumps([target, sp2 and sp2.get("aimed")]))
+            active = [i for i, w in ws.items() if w.get("active")]
+            still_open = overview_open()
+            # The detail: the aimed window, the active one(s), and whether the
+            # overview is still open (the aim's "window:" key alone said little).
+            check("enter-in-a-spread-switches", sp2 is not None and closed and active == [target] and not still_open,
+                  json.dumps({"aimed": target, "active": active, "open": still_open}))
             check("other-groups-heading-with-other-groups", sp.get("otherGroupsHeading") is True, "")
     else:
         check("spread-aims-a-window", False, "no Alpha cell")
