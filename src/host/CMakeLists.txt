@@ -15,7 +15,7 @@ install(FILES ticktock_windows_host.h DESTINATION "${KDE_INSTALL_INCLUDEDIR}/Tic
 
 # tick-tock-windows: org.ticktock.Windows on the session bus (docs/dbus-api.md).
 # The service itself is a static library, for its unit test (tests/host).
-add_library(tick_tock_windows_service STATIC windowsservice.cpp windowsservice.h reader.cpp reader.h)
+add_library(tick_tock_windows_service STATIC windowsservice.cpp windowsservice.h animationspeed.cpp animationspeed.h reader.cpp reader.h)
 kconfig_add_kcfg_files(tick_tock_windows_service windowssettings.kcfgc)
 target_include_directories(tick_tock_windows_service PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(tick_tock_windows_service PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus KF6::KIOGui KF6::Service KF6::ConfigGui LayerShellQt::Interface)

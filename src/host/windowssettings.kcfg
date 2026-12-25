@@ -11,9 +11,12 @@ Window overview and Alt+Tab card flip, each over All effects.
 TilingSpeed and DesktopSwitchSpeed are declared only: KWin animates tiling and
 desktop switching itself, so nothing of Tick-Tock's reads them.
 
-[Animation] AllEffects is shared and owned by tick-tock-themes
-(docs/settings-conventions.md there): read it, never write it. An absent
-per-effect key follows it ("all"). Standard is today's feel: twice the motion
+The all-effects speed is Plasma's own (kdeglobals [KDE]
+AnimationDurationFactor) while that key is set. [Animation] AllEffects is
+shared and owned by tick-tock-themes (docs/settings-conventions.md there):
+read it, never write it; it counts only until [Animation] MovedToPlasma=true
+and only while Plasma's key is absent (src/host/animationspeed.h). An absent
+per-effect key follows the all-effects speed ("all"). Standard is today's feel: twice the motion
 studies' timings (the maintainer, 2026-12-01). PLACEHOLDER steps.
 -->
 <kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"

@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "windowsservice.h"
+#include "animationspeed.h"
 #include "windowssettings.h"
 
 #include <algorithm>
+
+#include <KSharedConfig>
 
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -240,22 +243,24 @@ void WindowsService::SetGroupable(const QString &idsJson)
 
 QString WindowsService::Speeds() const
 {
-    // tick-tock-themes' docs/settings-conventions.md: [Animation] AllEffects,
-    // overridden per effect in [Windows]: off 0, faster 0.5, fast 2/3,
-    // standard 1, slower 2 times Standard, and slow 2 as well (no longer
-    // offered: an old stored one is half speed). Standard is the
-    // half-speed look, twice the motion studies' authored timings (the
-    // maintainer, 2026-12-01: "keep today's feel").
-    static constexpr double Steps[] = {0, 0.5, 2.0 / 3, 1, 2, 2};
+    // The all-effects factor is Plasma's global animation speed (kdeglobals
+    // [KDE] AnimationDurationFactor), else tick-tock-themes' old
+    // [Animation] AllEffects until it has moved (animationspeed.h). The
+    // per-effect keys in [Windows] still win. Standard is the half-speed look,
+    // twice the motion studies' authored timings (the maintainer, 2026-12-01:
+    // "keep today's feel").
+    // These are plain Qt Quick animations in KWin's scripted effects: KWin's
+    // own AnimationDurationFactor scaling covers only effect.animate and
+    // animationTime, which they do not use, so the factor is applied once.
     static constexpr double StandardOnAuthored = 2;
     auto *settings = WindowsSettings::self();
     settings->config()->reparseConfiguration(); // the settings app writes the file
     settings->load();
-    const int all = std::clamp(settings->allEffects(), 0, 5);
-    // Per effect: 0 is "all" (also an absent key), 1 to 6 the steps.
+    const KSharedConfig::Ptr plasma = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
+    plasma->reparseConfiguration();
+    const double all = AnimationSpeed::allEffects(*settings->config(), *plasma);
     const auto factor = [all](int own) {
-        const int step = own <= 0 || own > 6 ? all : own - 1;
-        return Steps[step] * StandardOnAuthored;
+        return AnimationSpeed::effect(own, all) * StandardOnAuthored;
     };
     const QJsonObject out{{QStringLiteral("overview"), factor(settings->overviewSpeed())},
                           {QStringLiteral("cardFlip"), factor(settings->cardFlipSpeed())}};
