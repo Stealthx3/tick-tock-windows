@@ -1019,6 +1019,20 @@ def case_speeds():
         raw = dbus("Speeds")
         got = parse(raw) or {}
         check("step-" + step, all(abs(got.get(k, -1) - factor) < 1e-6 for k in ("overview", "cardFlip")), raw)
+    # Plasma's global animation speed (kdeglobals [KDE] AnimationDurationFactor)
+    # wins over the old AllEffects while it is set, read on every call; a
+    # per-effect key still wins over it.
+    with open(os.path.join(H, "config", "ticktockrc"), "w") as f:
+        f.write("[Animation]\nAllEffects=slower\n\n[Windows]\nCardFlipSpeed=off\n")
+    with open(os.path.join(H, "config", "kdeglobals"), "w") as f:
+        f.write("[KDE]\nAnimationDurationFactor=0.5\n")
+    raw = dbus("Speeds")
+    check("plasma-key-wins", parse(raw) == {"overview": 1, "cardFlip": 0}, raw)
+    with open(os.path.join(H, "config", "ticktockrc"), "w") as f:
+        f.write("[Animation]\nAllEffects=slower\nMovedToPlasma=true\n")
+    os.remove(os.path.join(H, "config", "kdeglobals"))  # Plasma's slider back at 1x deletes its key
+    raw = dbus("Speeds")
+    check("old-key-ignored-once-moved", parse(raw) == {"overview": 2, "cardFlip": 2}, raw)
 
 
 def kscreen_outputs():
