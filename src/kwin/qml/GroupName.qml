@@ -23,6 +23,11 @@ Item {
     property string draft: text
     readonly property bool hovered: hover.containsMouse && renameable && !editing
     readonly property alias input: field
+    // In Sora Light, Ember's display face (the maintainer, 2026-12-26: the
+    // window overview's group names), where it is installed; else the system
+    // font at `weight` as before. Sora by its style name: Ubuntu's fonts-sora
+    // carries wrong weights (tick-tock-themes docs/fonts.md).
+    readonly property bool sora: Qt.fontFamilies().indexOf("Sora") >= 0
 
     signal clicked()
     signal typed(string text)
@@ -44,7 +49,9 @@ Item {
         width: Math.min(implicitWidth, label.width - (label.hovered ? 18 : 0))
         elide: Text.ElideRight
         font.pixelSize: label.pixelSize
-        font.weight: label.weight
+        font.family: label.sora ? "Sora" : Qt.application.font.family
+        font.styleName: label.sora ? "Light" : ""
+        font.weight: label.sora ? Font.Light : label.weight
         color: label.hovered ? Look.accent : label.color
         text: label.text
     }
@@ -103,7 +110,9 @@ Item {
             enabled: label.editing // a hidden field must not keep the keyboard
             verticalAlignment: TextInput.AlignVCenter
             font.pixelSize: label.pixelSize
-            font.weight: label.weight
+            font.family: label.sora ? "Sora" : Qt.application.font.family
+            font.styleName: label.sora ? "Light" : ""
+            font.weight: label.sora ? Font.Light : label.weight
             color: Look.label
             // The theme's selection, not Qt's default (LW-25).
             selectionColor: Look.accent
