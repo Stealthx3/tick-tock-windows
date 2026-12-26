@@ -1012,10 +1012,22 @@ def case_speeds():
     opened, view = open_overview("timepiece")  # the first opening asked; this one has the answer
     check("the-overview-runs-at-it", view is not None and view.get("speed") == 4, json.dumps(view)[:200] if view else "")
     close_overview()
-    # Each step the settings page offers, changed while the host runs.
-    for step, factor in (("off", 0), ("slower", 4), ("standard", 2), ("fast", 4 / 3), ("faster", 1)):
+    # Each step the settings pages offer, changed while the host runs: the
+    # global one in Plasma's kdeglobals [KDE] AnimationDurationFactor (no key
+    # is 1x, as Plasma stores it), the per-effect one in [Windows]. Not the old
+    # AllEffects: opening the overview above loaded tick-tock-themes, which
+    # copied AllEffects into Plasma's key once (tick-tock-themes#200), and that
+    # key now wins over it.
+    kdeglobals = os.path.join(H, "config", "kdeglobals")
+    for step, scale, factor in (("off", 0, 0), ("slower", 2, 4), ("standard", None, 2), ("fast", 2 / 3, 4 / 3), ("faster", 0.5, 1)):
         with open(os.path.join(H, "config", "ticktockrc"), "w") as f:
-            f.write("[Animation]\nAllEffects=%s\n\n[Windows]\nCardFlipSpeed=%s\n" % (step, step))
+            f.write("[Windows]\nCardFlipSpeed=%s\n" % step)
+        if scale is None:
+            if os.path.exists(kdeglobals):
+                os.remove(kdeglobals)
+        else:
+            with open(kdeglobals, "w") as f:
+                f.write("[KDE]\nAnimationDurationFactor=%r\n" % scale)
         raw = dbus("Speeds")
         got = parse(raw) or {}
         check("step-" + step, all(abs(got.get(k, -1) - factor) < 1e-6 for k in ("overview", "cardFlip")), raw)
