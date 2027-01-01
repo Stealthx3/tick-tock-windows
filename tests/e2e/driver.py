@@ -881,6 +881,75 @@ def measure_pie(window_id):
     check("no-leak", growth is not None and growth < 16 * 1024, str(growth))
 
 
+def case_hold():
+    """The shared press and hold on a card (500 ms within 12 px), by a finger
+    and by the mouse: its window pie, and no tap with it. Before the hold time
+    it is a tap; moved too far or with a second finger it is neither."""
+    ids = setup()
+    if not ids:
+        return
+    beta = ids["Beta one"]
+    opened, view = open_overview("timepiece")
+
+    def spot():
+        time.sleep(0.9)  # the layout settles
+        return centre(need(cell_with(latest_view() or view, beta), "no cell for Beta one")["rect"])
+
+    def press(finger, x, y, *rest):
+        """Down at x, y; then sleeps (a number) and moves by (dx, dy); then up."""
+        seq = ["touch-down", 1, x, y, "touch-frame"] if finger else ["move", x, y, "sleep", 100, "down", "left"]
+        for step in rest:
+            if isinstance(step, tuple):
+                x, y = x + step[0], y + step[1]
+                seq += ["touch-move", 1, x, y, "touch-frame"] if finger else ["move", x, y]
+            else:
+                seq += ["sleep", step]
+        m = mark()
+        fake(*seq, *(["touch-up", 1, "touch-frame"] if finger else ["up", "left"]), "sleep", 200)
+        return m
+
+    def no_pie(m):
+        return report_after("window-pie-opened", m, secs=0.8) is None
+
+    for finger in (True, False):
+        who = "a-finger" if finger else "the-mouse"
+        x, y = spot()
+        # A little over the hold time, and under Qt's 800 ms; not quite still.
+        m = press(finger, x, y, 100, (6, 4), 550)
+        pie = report_after("window-pie-opened", m, secs=2)
+        check(who + "-held-650-ms-opens-the-pie", pie is not None and pie.get("window") == beta, json.dumps(pie)[:200])
+        check(who + "-held-does-not-also-tap", pie is not None and overview_open()
+              and report_after("window-pie-closed", m, secs=0.5) is None)
+        fake("key", KEY["esc"], "sleep", 300)
+        report_after("window-pie-gone", m, secs=3)
+        if not overview_open():  # it was a tap: go on from a new overview
+            opened, view = open_overview("timepiece")
+
+        # Past 12 px it is a drag, here back onto its own place.
+        x, y = spot()
+        m = press(finger, x, y, 100, (14, 0), 900, (-14, 0), 100)
+        check(who + "-moved-14-px-is-no-hold", no_pie(m) and overview_open())
+
+        if finger:
+            # A second finger, after the first: no pie, no tap.
+            for name, ms in (("for-long", 900), ("quickly", 100)):
+                x, y = spot()
+                m = mark()
+                fake("touch-down", 1, x, y, "touch-frame", "sleep", 100, "touch-down", 2, 60, 700, "touch-frame", "sleep", ms,
+                     "touch-up", 2, "touch-frame", "sleep", 50, "touch-up", 1, "touch-frame", "sleep", 200)
+                check("a-second-finger-chooses-nothing-" + name, no_pie(m) and overview_open())
+                if not overview_open():
+                    opened, view = open_overview("timepiece")
+
+        # Under the hold time: a tap, which switches to the window.
+        x, y = spot()
+        m = press(finger, x, y, 300)
+        check(who + "-for-300-ms-taps", closed_after(m, who) and no_pie(m))
+        check(who + "-tap-switches", bool(wait(lambda: windows_by_title("tap")["Beta one"]["active"], 3)))
+        opened, view = open_overview("timepiece")
+    close_overview()
+
+
 def case_zoom():
     """The window pie inside KWin remembers its zoom under the key "window"
     (pie engine docs/zoom.md), shared with the title bar's window pie."""
@@ -2107,6 +2176,13 @@ def case_fallback():
     d = report_after("window-pie-requested", m)
     check("pie-request-reported", d is not None and d.get("from") == "overview", json.dumps(d))
     check("no-pie", report_after("window-pie-opened", m, secs=0.5) is None)
+    # Nor is tick-tock-input there: the press and hold is the same without it.
+    cell = cell_with(latest_view() or view, ids["Beta one"])
+    x, y = centre(need(cell, "no cell for Beta one")["rect"])
+    m = mark()
+    fake("touch-down", 1, x, y, "touch-frame", "sleep", 650, "touch-up", 1, "touch-frame", "sleep", 200)
+    d = report_after("window-pie-requested", m)
+    check("press-and-hold-without-the-input-module", d is not None and overview_open(), json.dumps(d))
     look = (view or {}).get("look", {})
     check("ember-colors-without-the-themes-module", look.get("themed") is False and look.get("accent") == EMBER_ACCENT, json.dumps(look))
     check("still-open", overview_open())
