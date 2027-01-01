@@ -92,6 +92,17 @@ void Reader::show(const QJsonObject &payload)
         close();
         return;
     }
+    const bool flip = payload.value(QLatin1String("mode")).toString() == QLatin1String("flip");
+    // An action of the list's own (a new group mode or name) closes it and
+    // opens it again within milliseconds, before Qt has seen the closed window
+    // lose the keyboard. Shown then, Qt takes the loss for the new showing's
+    // and drops every key, though the compositor sends them. So the list waits
+    // for the loss (activeChanged below); asked a second time, it does not.
+    if (!open && !flip && m_view && m_view->isActive() && m_waiting.isEmpty()) {
+        m_waiting = payload;
+        return;
+    }
+    m_waiting = {};
     if (!m_view) {
         m_view = std::make_unique<QQuickView>();
         m_view->setTitle(tr("Window overview"));
@@ -114,10 +125,18 @@ void Reader::show(const QJsonObject &payload)
         connect(root, SIGNAL(run(QVariant)), this, SLOT(run(QVariant)));
         connect(root, SIGNAL(said(QString)), this, SLOT(said(QString)));
         connect(root, SIGNAL(dismissed()), this, SLOT(close()), Qt::QueuedConnection);
+        connect(m_view.get(), &QWindow::activeChanged, this, [this] {
+            const bool has = m_view && m_view->isActive();
+            Q_EMIT report(QStringLiteral("reader-keys"), {{QStringLiteral("has"), has}});
+            if (!has && !m_waiting.isEmpty()) {
+                const QJsonObject next = m_waiting;
+                show(next);
+            }
+        }, Qt::QueuedConnection);
         // Closed by the window manager.
         connect(m_view.get(), &QQuickView::closing, this, &Reader::close, Qt::QueuedConnection);
     }
-    m_flip = payload.value(QLatin1String("mode")).toString() == QLatin1String("flip");
+    m_flip = flip;
     takeKeys(m_view.get(), !m_flip);
     if (!open) {
         bindToScreen(payload.value(QLatin1String("screen")).toString());
@@ -217,6 +236,7 @@ void Reader::said(const QString &text)
 
 void Reader::close()
 {
+    m_waiting = {};
     if (!m_view || !m_view->isVisible()) {
         return;
     }
