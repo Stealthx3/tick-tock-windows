@@ -15,6 +15,7 @@
 import QtQuick
 import org.kde.kirigami as Kirigami
 import org.kde.kwin as KWin
+import "gestures" // HoldArea
 
 Item {
     id: stack
@@ -160,6 +161,8 @@ Item {
 
     signal clicked(var window, int button)
     signal pressAndHold(var window)
+    // More than one finger is on the overview: no card is chosen.
+    property bool severalFingers: false
     // The name (GroupName.qml).
     property bool renameable: false
     property bool editing: false
@@ -399,8 +402,11 @@ Item {
                                 Behavior on scale { NumberAnimation { duration: 160 * stack.speed; easing.type: Easing.OutBack } }
                                 Text { anchors.centerIn: parent; text: "▲"; font.pixelSize: 10; color: Look.onAccent }
                             }
-                            MouseArea {
+                            HoldArea {
                                 anchors.fill: parent
+                                holdMs: Gestures.pressHoldMs
+                                holdDistance: Gestures.pressHoldDistance
+                                severalFingers: stack.severalFingers
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 hoverEnabled: stack.draggable
                                 onContainsMouseChanged: {
@@ -410,8 +416,8 @@ Item {
                                         stack.hoverCard = -1;
                                     }
                                 }
-                                onClicked: mouse => stack.clicked(card.window, mouse.button)
-                                onPressAndHold: stack.pressAndHold(card.window)
+                                onTapped: mouse => stack.clicked(card.window, mouse.button)
+                                onHeld: stack.pressAndHold(card.window)
                             }
                         }
                     }
@@ -419,6 +425,7 @@ Item {
                         target: null
                         enabled: stack.draggable
                         acceptedButtons: Qt.LeftButton
+                        dragThreshold: Gestures.pressHoldDistance // as far as a hold may move
                         onActiveChanged: {
                             if (active) {
                                 stack.dragBegan(card.window, centroid.scenePosition);

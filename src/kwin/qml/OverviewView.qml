@@ -20,6 +20,7 @@ import org.kde.kwin as KWin
 import org.kde.kwin.private.effects
 import "actions.js" as Actions
 import "grouping.js" as Grouping
+import "gestures" // Fingers
 
 FocusScope {
     id: view
@@ -1331,6 +1332,7 @@ FocusScope {
                             view.switchTo(window);
                         }
                     }
+                    severalFingers: view.severalFingers
                     onPressAndHold: window => view.openWindowPie(window, mapToItem(view, width / 2, height / 2))
                     HoverHandler {
                         onPointChanged: if (hovered) view.hoverAim(parent.objectName, point.scenePosition)
@@ -1389,6 +1391,7 @@ FocusScope {
                 dropText: view.dropLabel
                 quiet: view.dropKey !== "" && !dropTarget
                 Component.onCompleted: moveFrom(view.fromRectOf(windows), view.moveMs)
+                severalFingers: view.severalFingers
                 onClicked: (window, button) => view.pickGroup(modelData)
             }
         }
@@ -1565,6 +1568,10 @@ FocusScope {
     property string renameAuto: ""
     property bool renamingIsNew: false
     onRenamingChanged: settle.restart()
+
+    // A second finger ends a press on a card (HoldArea.qml).
+    readonly property bool severalFingers: fingers.several
+    Fingers { id: fingers }
 
     // The window pie, over everything else in the overview (rule 5.18).
     WindowPieLayer {

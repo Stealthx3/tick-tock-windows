@@ -56,6 +56,7 @@ GroupStack {
             overview.pickGroup(group);
         }
     }
+    severalFingers: overview.severalFingers
     onPressAndHold: window => overview.openWindowPie(window, mapToItem(overview, width / 2, height / 2))
     HoverHandler {
         onPointChanged: if (hovered) cell.overview.hoverAim(cell.objectName, point.scenePosition)

@@ -15,6 +15,8 @@ if(QMLTESTRUNNER_EXECUTABLE)
         COMMAND ${QMLTESTRUNNER_EXECUTABLE} -platform offscreen -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_grouping.qml")
     add_test(NAME tick-tock-windows.qml.readerlist
         COMMAND ${QMLTESTRUNNER_EXECUTABLE} -platform offscreen -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_readerlist.qml")
+    add_test(NAME tick-tock-windows.qml.holdarea
+        COMMAND ${QMLTESTRUNNER_EXECUTABLE} -platform offscreen -input "${CMAKE_CURRENT_SOURCE_DIR}/qml/tst_holdarea.qml")
 else()
     message(STATUS "tick-tock-windows: qmltestrunner not found; the grouping test is skipped")
 endif()
