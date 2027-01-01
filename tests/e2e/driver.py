@@ -2960,12 +2960,17 @@ def case_reader():
     def said(start, part):
         return report_after("reader-said", start, lambda d: part in d.get("text", ""))
 
+    def has_keys(start):
+        # The list speaks before the keyboard is its own: a key sent in
+        # between goes to the window below.
+        return report_after("reader-keys", start, lambda d: d.get("has")) is not None
+
     m = mark()
     dbus("ShowOverview", "string:timepiece")
     d = report_after("overview-opened", m)
     check("the-list-instead", d is not None and d.get("reader") is True, json.dumps(d))
     check("it-says-what-it-is", said(m, "Window overview") is not None, "")
-    time.sleep(1)
+    check("it-has-the-keys", has_keys(m), "")
     walker = subprocess.Popen([sys.executable, os.environ["TT_WALK"], "--app", "tick-tock-windows", "--listen", "6", "--announce",
                                "--expect", "menu item:Group mode"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     time.sleep(2)
@@ -2977,8 +2982,9 @@ def case_reader():
     check("the-keys-reach-the-list", said(m, "") is not None, "")
     check("atspi-survey", walker.returncode == 0, "")
     # With the survey tool gone, IsEnabled falls back to false (the registry
-    # clears it with its last client), which closes the list: switch on again
-    # and close it with Esc.
+    # clears it with its last client), which closes the list: switch on again,
+    # open it again and close it with Esc. ScreenReaderEnabled stays, and the
+    # list with it.
     def screen_reader_on():
         dbus("Set", "string:org.a11y.Status", "string:" + prop, "variant:boolean:true",
              dest="org.a11y.Bus", path="/org/a11y/bus", iface="org.freedesktop.DBus.Properties")
@@ -2986,21 +2992,21 @@ def case_reader():
         time.sleep(0.5)
         return ok
 
+    def open_list():
+        m = mark()
+        dbus("ShowOverview", "string:home")
+        return said(m, "Window overview") is not None and has_keys(m)
+
     time.sleep(0.5)
     screen_reader_on()
-    m = mark()
-    dbus("ShowOverview", "string:home")
-    said(m, "Window overview")
-    time.sleep(0.5)
+    if not overview_open():
+        open_list()
     m = mark()
     fake("key", KEY["esc"], "sleep", 400)
     check("esc-closes", report_after("overview-closed", m) is not None, "")
 
     # F2 renames the aimed window's group; the list comes back with the name.
-    m = mark()
-    dbus("ShowOverview", "string:home")
-    said(m, "Window overview")
-    time.sleep(0.5)
+    check("opens-again-with-the-keys", open_list(), "")
     m = mark()
     fake("key", 60, "sleep", 300)
     check("f2-asks-for-a-name", said(m, "Type a new name for") is not None, "")
@@ -3010,12 +3016,17 @@ def case_reader():
     again = report_after("reader-said", m, lambda d: "Window overview" in d.get("text", ""))
     texts = [r["data"]["text"] for r in reports()[m:] if r["event"] == "reader-said"]
     check("and-comes-back", again is not None, json.dumps(texts))
+    # It closed and opened within milliseconds: Qt must not take the closed
+    # list's loss of the keyboard for the new one's (src/host/reader.cpp).
+    check("it-has-the-keys-again", has_keys(m), "")
+    m = mark()
     fake("key", KEY["esc"], "sleep", 400)
+    check("and-esc-closes-it", report_after("overview-closed", m) is not None, "")
 
     # Alt+Tab: spoken, switches on release; Space opens the actions, which act.
     for t in ("Beta one", "Alpha two", "Alpha one"):
         run_action({"type": "window.activate", "window": ids[t]})
-        time.sleep(0.4)
+        wait(lambda: active_title() == t)
     m = mark()
     fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 1500)
     check("alt-tab-speaks-the-selection", said(m, "Switch windows. Alpha two") is not None, "")
@@ -3024,22 +3035,36 @@ def case_reader():
     check("each-tab-is-spoken", said(m2, "Beta one") is not None,
           json.dumps([r["data"].get("text") for r in reports()[m:] if r["event"] == "reader-said"]))
     fake("keyup", KEY["alt"], "sleep", 600)
-    check("release-switches", active_title() == "Beta one", active_title())
+    check("release-switches", wait(lambda: active_title() == "Beta one"), active_title())
     check("release-closes-the-list", report_after("overview-closed", m) is not None, "")
+
+    # Alt+Tab while the overview's list is open: the list becomes the
+    # switcher, and says so.
+    check("opens-for-alt-tab", open_list(), "")
     m = mark()
-    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 700, "key", KEY["space"], "sleep", 500,
-         "keyup", KEY["alt"], "sleep", 800)
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 700)
+    check("alt-tab-over-the-open-list-says-so", said(m, "Switch windows. ") is not None,
+          json.dumps([r["data"].get("text") for r in reports()[m:] if r["event"] == "reader-said"]))
+    fake("keyup", KEY["alt"], "sleep", 400)
+    check("release-closes-the-open-list", report_after("overview-closed", m) is not None, "")
+
+    m = mark()
+    fake("keydown", KEY["alt"], "sleep", 100, "key", KEY["tab"], "sleep", 300)
+    said(m, "Switch windows. ")
+    fake("key", KEY["space"], "sleep", 300)
     heard = said(m, "Actions for ")
+    fake("keyup", KEY["alt"], "sleep", 300)
     check("space-says-the-actions", heard is not None, "")
     if not heard:
         return
+    check("the-actions-have-the-keys", has_keys(m), "")
     target = heard["text"][len("Actions for "):].split(". ")[0]
     m = mark()
     for _ in range(5):  # Maximize, Keep on top, Tile right, Move to, Close, Minimize
         fake("key", 108, "sleep", 200)
     fake("key", KEY["enter"], "sleep", 800)
     a = report_after("action", m, lambda d: d.get("type") == "window.minimize")
-    check("an-action-acts", a is not None and a.get("result") == "ok" and windows_by_title("after")[target]["minimized"],
+    check("an-action-acts", a is not None and a.get("result") == "ok" and wait(lambda: windows_by_title("after")[target]["minimized"]),
           json.dumps(a))
 
 

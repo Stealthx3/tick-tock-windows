@@ -54,6 +54,7 @@ private:
     void reportSurface();
 
     std::unique_ptr<QQuickView> m_view;
+    QJsonObject m_waiting; // to show once the closed list has lost the keys
     bool m_screenReader = false;
     bool m_flip = false;
 };

@@ -97,6 +97,27 @@ TestCase {
         compare(ran.signalArguments[0][0].target, "app:alpha");
     }
 
+    // An open list that becomes another one says so (Alt+Tab over the
+    // overview's list, or over a window's actions); a refresh does not.
+    function test_anOpenListSaysWhatItBecomes() {
+        list.aimWindow("{b}");
+        list.load(data_({ mode: "flip", selected: "{b}" }), false); // the row it was on
+        compare(lastSaid(), "Switch windows. Two, Alpha, in Alpha");
+        said.clear();
+        list.load(data_({ mode: "flip", selected: "{b}" }), false);
+        compare(said.count, 0);
+        list.load(data_({ mode: "flip", selected: "{c}" }), false);
+        compare(lastSaid(), "Three, Beta");
+        verify(list.openActions("{a}"));
+        list.load(data_({ mode: "flip", selected: "{c}" }), false);
+        compare(lastSaid(), "Switch windows. Three, Beta");
+        list.load(data_({ selected: "{c}" }), false);
+        compare(lastSaid(), "Window overview. Three, Beta");
+        said.clear();
+        list.load(data_({ selected: "{c}" }), false);
+        compare(said.count, 0);
+    }
+
     // A group's name: from its row's actions, a window's, or F2.
     function test_renamingAGroup() {
         list.current = 0;

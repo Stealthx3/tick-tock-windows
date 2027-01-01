@@ -116,8 +116,16 @@ Rectangle {
         say(spoken(rows[current]));
     }
 
-    /// A new list from the KWin side; `opening` also says what the list is.
+    /// What the list is for, as it is announced.
+    function heading(data) {
+        return data.pending ? qsTr("Pick a group to join") : data.mode === "flip" ? qsTr("Switch windows") : qsTr("Window overview");
+    }
+
+    /// A new list from the KWin side. It says what the list is when it opens,
+    /// and when an open list becomes another one: Alt+Tab over the overview's
+    /// list, or over a window's actions.
     function load(data, opening) {
+        var changed = opening || inActions || heading(data) !== heading(payload);
         var before = !opening && rows[current] && rows[current].window ? rows[current].window.id : "";
         if (renaming) {
             renaming = null;
@@ -129,9 +137,8 @@ Rectangle {
         var at = windowRowIndex(data.selected || before);
         current = at >= 0 ? at : 0;
         confirming = "";
-        if (opening) {
-            var head = data.pending ? qsTr("Pick a group to join") : data.mode === "flip" ? qsTr("Switch windows") : qsTr("Window overview");
-            say(head + ". " + spoken(rows[current]));
+        if (changed) {
+            say(heading(data) + ". " + spoken(rows[current]));
         } else if (data.mode === "flip" && rows[current] && rows[current].window && rows[current].window.id !== before) {
             say(spoken(rows[current])); // the selection moved with the refresh
         }
