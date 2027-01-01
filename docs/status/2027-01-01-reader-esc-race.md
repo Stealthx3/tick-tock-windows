@@ -29,7 +29,7 @@ In the failed run the first fault kept the list open, and the second left out th
 
 Local podman, headless `kwin_wayland --virtual`, every other component at its main of 2027-01-01.
 
-- **Rename, then Esc, in a loop:** the code before lost Esc in 10 of 922 rounds on Plasma 6.6, calm and under CPU load. With the change: 0 of 1253; the list waited in 6 of them.
+- **Rename, then Esc, in a loop:** the code before lost Esc in 10 of 922 rounds on Plasma 6.6, calm and under CPU load. With the change: 0 of 1251; the list waited in 6 of them.
 - **The same with the reopening put 1 to 3 ms after the close:** before, 14 of 379 rounds lost on Plasma 6.6 and 5 of 406 on Plasma 6.8. With the change: 0 of 408 and 0 of 415; the list waited in every round.
 - **The new heading checks** (`qml.readerlist` and `e2e.reader`) fail with the `ReaderList.qml` from before.
 - **`e2e.reader`:** Plasma 6.6, 20 runs calm and 20 under CPU load; Plasma 6.8, 10 and 10. All passed.
